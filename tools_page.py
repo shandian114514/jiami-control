@@ -599,6 +599,7 @@ class ToolsPage(QWidget):
     logFileRequested = Signal()
     backupRequested = Signal()
     sponsorRequested = Signal()
+    aboutRequested = Signal()
     personalizeRequested = Signal()
     demoRequested = Signal()
     passwordChange = Signal()

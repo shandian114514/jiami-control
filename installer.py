@@ -48,7 +48,7 @@ except Exception as _import_err:
 
 APP_NAME = "嘉米智控"
 APP_ID = "JiaMiControl"
-APP_VER = "1.0.0"
+APP_VER = "1.0.1"
 PUBLISHER = "Lightning"
 EXE_NAME = "嘉米智控.exe"
 UNINST_EXE = "卸载嘉米智控.exe"
@@ -538,6 +538,10 @@ class Installer(QWidget):
         self.agree.setChecked(False)
         self.agree.setStyleSheet(chk)
         cl.addWidget(self.agree)
+        _safe = QLabel("仅限本人或已授权设备 · 不控制路由/网关 · 自签名证书可能触发 SmartScreen", self.card)
+        _safe.setWordWrap(True)
+        _safe.setStyleSheet("color:#FBBF24;font-size:9.5px;line-height:1.5;background:transparent;")
+        cl.addWidget(_safe)
         self.status = QLabel("安装前可自由选择目录，不会修改系统 PATH。", self.card)
         self.status.setWordWrap(True); self.status.setStyleSheet(_cap)
         cl.addWidget(self.status)

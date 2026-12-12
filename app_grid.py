@@ -577,6 +577,13 @@ class App:
         except Exception:
             log.exception("赞助面板打开失败")
 
+    def _open_about(self):
+        try:
+            from about_dialog import AboutDialog
+            AboutDialog(self.win).show_centered()
+        except Exception:
+            log.exception("打开关于与安全失败")
+
     def _open_diagnose(self):
         try:
             from diagnose_dialog import DiagnoseDialog
@@ -6317,6 +6324,7 @@ class App:
             pg.logFileRequested.connect(self._open_log_file)
             pg.backupRequested.connect(self._backup_config)
             pg.sponsorRequested.connect(self._open_sponsor)
+            pg.aboutRequested.connect(self._open_about)
             pg.personalizeRequested.connect(self._open_personalize)
             pg.demoRequested.connect(self._open_demo)
             pg.passwordChange.connect(self._change_password)
