@@ -3025,8 +3025,7 @@ class App:
             if not A.is_online(_dev):
                 self._toast("%s 当前离线，场景动作已跳过" % (name or "设备"))
                 return False
-            if key.replace("_", "-").lower() == "on" and str(
-                    _dev.get("control") or "none") != "power":
+            if key.replace("_", "-").lower() == "on" and self._control_kind(_dev) != "power":
                 self._toast("%s 不支持开关，场景动作已跳过" % (name or "设备"))
                 return False
         except Exception:
@@ -3132,8 +3131,7 @@ class App:
                     card.set_on(not bool(on), force=True)
                     self._refresh_dashboard_wall()
                     return False
-                if (_k == "on" or _k.startswith("on-")) and str(
-                        _dev.get("control") or "none") != "power":
+                if (_k == "on" or _k.startswith("on-")) and self._control_kind(_dev) != "power":
                     self._toast("%s 不支持开关控制" % (
                         getattr(card, "name", "") or "设备"))
                     card.set_on(not bool(on), force=True)
@@ -3512,6 +3510,42 @@ class App:
         except Exception:
             pass
 
+    def _control_kind(self, dev):
+        """原始 _devs 没有 control 时，从设备模型/cache 能力解析。"""
+        if not isinstance(dev, dict):
+            return "none"
+        c = str(dev.get("control") or "").strip().lower()
+        if c in ("power", "position"):
+            return c
+        try:
+            import device_spec as _DS
+            props = dict(self.cache.get(str(dev.get("did") or "")) or {})
+            caps = _DS.safe_parse(dev, props)
+            if getattr(caps, "target_position", None):
+                return "position"
+            if any((getattr(caps, "has_power", None),
+                    getattr(caps, "brightness", None),
+                    getattr(caps, "color_temp", None),
+                    getattr(caps, "target_temp", None),
+                    getattr(caps, "fan", None))):
+                return "power"
+        except Exception:
+            pass
+        # 能力表拿不到时按模型兜底，避免空调/灯被误判成 none。
+        low = (str(dev.get("model") or "") + " " +
+               str(dev.get("spec_type") or "")).lower()
+        if any(k in low for k in ("sensor", "magnet", "motion", "button",
+                                  "thermometer", "hygro")):
+            return "none"
+        if "curtain" in low or "window" in low:
+            return "position"
+        if any(k in low for k in ("light", "lamp", "plug", "switch",
+                                  "aircondition", "air-condition", "heater",
+                                  "fan", "purifier", "humidifier", "cooker",
+                                  "kettle", "washer", "dryer", "vacuum")):
+            return "power"
+        return "none"
+
     @staticmethod
     def _filter_live_targets(targets, devices):
         have = {str(d.get("did")) for d in (devices or []) if isinstance(d, dict)}
@@ -3537,7 +3571,7 @@ class App:
                 except Exception:
                     pass
                 return False
-            if _dev is not None and str(_dev.get("control") or "none") != "power":
+            if _dev is not None and self._control_kind(_dev) != "power":
                 self._toast("%s 不支持开关控制" % (name or "设备"))
                 try:
                     self._refresh_dashboard_wall()
