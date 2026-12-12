@@ -1323,6 +1323,8 @@ class DashboardPage(QWidget):
     powerClicked = Signal()
     openPage = Signal(str)
     syncRequested = Signal()
+    deviceWidgetRequested = Signal()
+    deviceCardRequested = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -1332,9 +1334,9 @@ class DashboardPage(QWidget):
         self._t0 = time.time()
         try:
             import api as _A
-            self._style = str(_A.load_cfg().get("dashboard_style") or "promo")
+            self._style = str(_A.load_cfg().get("dashboard_style") or "classic")
         except Exception:
-            self._style = "promo"
+            self._style = "classic"
         self._backdrop = None
         self._bd_key = None
         self._backdrop_dirty = True
@@ -1708,7 +1710,7 @@ class DashboardPage(QWidget):
         self._empty.hide()
         # 非宣传图布局时，底部趋势/事件卡不参与旧布局，避免浮在左上角。
         self.trend.hide(); self.events_card.hide()
-        _promo = str(getattr(self, "_style", "promo")) == "promo"
+        _promo = str(getattr(self, "_style", "classic")) == "promo"
         try:
             self.wall._max_tiles = 999 if _promo else 999
             self.wall._promo_cols = _promo

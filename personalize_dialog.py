@@ -33,7 +33,7 @@ class PersonalizeDialog(QDialog):
         "glow_breath_depth": 22, "voice_chime": False, "motion": True,
         "dots": False,
         "ambient": False, "ambient_color": "blue", "ambient_alpha": 0,
-        "start_page": "dashboard", "dashboard_style": "promo",
+        "start_page": "dashboard", "dashboard_style": "classic",
         "auto_sync": True, "sync_interval": 10,
         "flow": True, "game_hide": True, "widget_opacity": 100,
         "dnd_enabled": False, "dnd_from": 22, "dnd_to": 7,
@@ -406,7 +406,7 @@ class PersonalizeDialog(QDialog):
             self.start_page.setCurrentIndex(0)
         try:
             self.dash_style.setCurrentIndex(
-                0 if str(o.get("dashboard_style") or "promo") == "promo" else 1)
+                0 if str(o.get("dashboard_style") or "classic") == "promo" else 1)
         except Exception:
             self.dash_style.setCurrentIndex(0)
         self.auto_sync.setChecked(bool(o.get("auto_sync", True)))

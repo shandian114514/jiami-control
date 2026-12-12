@@ -491,7 +491,7 @@ class App:
             before = {**PersonalizeDialog.DEFAULTS,
                       **dict(cfg.get("personalization") or {})}
             before["dashboard_style"] = str(cfg.get("dashboard_style")
-                                            or before.get("dashboard_style") or "promo")
+                                            or before.get("dashboard_style") or "classic")
             dlg = PersonalizeDialog(before, self.win)
             if dlg.show_centered() != 1:
                 return
@@ -500,7 +500,7 @@ class App:
             if after == before:
                 return
             cfg["personalization"] = after
-            cfg["dashboard_style"] = str(after.get("dashboard_style") or "promo")
+            cfg["dashboard_style"] = str(after.get("dashboard_style") or "classic")
             A.save_cfg(cfg)
             self._apply_sync_config(after)
             try:
@@ -4151,7 +4151,7 @@ class App:
                                                          open_main=lambda _d: self._open_by_did(_d, force_device=True)),
                                 width=400, mask=self._mask, subtitle="联动组")
                 d._card_did = did
-                d.closed.connect(self._on_drawer_closed)
+                d.closed.connect(lambda _d=d: self._on_drawer_closed(_d))
                 self._drawer = d
                 d.open_drawer()
                 return
@@ -4202,7 +4202,7 @@ class App:
             d = SlideDrawer(self.win, card.name, factory, width=380,
                             mask=self._mask, subtitle="设备信息")
             d._card_did = did
-            d.closed.connect(self._on_drawer_closed)
+            d.closed.connect(lambda _d=d: self._on_drawer_closed(_d))
             self._drawer = d
             d.open_drawer()
             return
@@ -4242,7 +4242,7 @@ class App:
             d = SlideDrawer(self.win, card.name, factory, width=400,
                             mask=self._mask, subtitle="联动组")
             d._card_did = did
-            d.closed.connect(self._on_drawer_closed)
+            d.closed.connect(lambda _d=d: self._on_drawer_closed(_d))
             self._drawer = d
             d.open_drawer()
             return
@@ -4282,9 +4282,10 @@ class App:
         d.open_drawer()
 
 
-    def _on_drawer_closed(self):
-        # 旧抽屉的延迟 closed 不能把刚打开的新抽屉引用清掉
-        if self.sender() is getattr(self, "_drawer", None):
+    def _on_drawer_closed(self, drawer=None):
+        # 旧抽屉的延迟 closed 不能把刚打开的新抽屉引用清掉；
+        # App 不是 QObject，不能用 self.sender()。
+        if drawer is getattr(self, "_drawer", None):
             self._drawer = None
 
     def _warmup_bodies(self):

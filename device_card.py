@@ -241,13 +241,16 @@ class SafeSwitch(SwitchButton):
     """开关：吃掉自己的鼠标事件，绝不冒泡给卡片（不弹窗、不拖拽）"""
 
     def mousePressEvent(self, e):
+        # 先让 qfluent 处理按压，圆点才会进入动画；再 accept 阻止冒泡到卡片。
+        super().mousePressEvent(e)
         e.accept()
 
     def mouseReleaseEvent(self, e):
-        e.accept()
         super().mouseReleaseEvent(e)
+        e.accept()
 
     def mouseDoubleClickEvent(self, e):
+        super().mouseDoubleClickEvent(e)
         e.accept()
 
 

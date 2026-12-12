@@ -586,7 +586,7 @@ def _load_cfg_raw() -> dict:
                     v = ""
                 hot[k] = v
             return {"hotkeys": hot, "streams": data.get("streams") or {},
-                    "theme": data.get("theme", "dark"),
+                    "theme": data.get("theme", "light"),
                     "scene_hotkeys": data.get("scene_hotkeys") or {},
                     "link_groups": data.get("link_groups") or [],
                     "tray_hint_shown": bool(data.get("tray_hint_shown")),
@@ -611,7 +611,7 @@ def _load_cfg_raw() -> dict:
                     "confirm_toggle": data.get("confirm_toggle") or [],
                     "unprotect": data.get("unprotect") or [],
                     "personalization": data.get("personalization") or {},
-                    "dashboard_style": data.get("dashboard_style", "promo"),
+                    "dashboard_style": data.get("dashboard_style", "classic"),
                     "onboarding_version": int(data.get("onboarding_version") or 0)}
     except Exception:
         logging.getLogger("cfg").exception("读取配置失败，使用默认")
@@ -623,7 +623,7 @@ def _load_cfg_raw() -> dict:
                 logging.getLogger("cfg").warning("已备份损坏配置：%s", bad)
         except Exception:
             pass
-    return {"hotkeys": dict(DEFAULT_HOTKEYS), "streams": {}, "theme": "dark",
+    return {"hotkeys": dict(DEFAULT_HOTKEYS), "streams": {}, "theme": "light",
             "scene_hotkeys": {}, "link_groups": [],
             "tray_hint_shown": False, "gang_map": {}, "bindings": {},
             "unprotect": []}
@@ -645,7 +645,7 @@ def _as_str(v, default=""):
 
 def _default_cfg():
     return {
-        "hotkeys": dict(DEFAULT_HOTKEYS), "streams": {}, "theme": "dark",
+        "hotkeys": dict(DEFAULT_HOTKEYS), "streams": {}, "theme": "light",
         "scene_hotkeys": {}, "link_groups": [], "tray_hint_shown": False,
         "gang_map": {}, "bindings": {}, "unprotect": [],
         "local_scenes": [], "widget_items": {}, "widget_pos": [],
@@ -654,7 +654,7 @@ def _default_cfg():
         "sched_last": {}, "room_icons": {}, "float_widgets": [], "desktop_floats": [],
         "win_geometry": [], "win_maximized": False, "shortcuts_enabled": True,
         "confirm_toggle": [], "onboarding_version": 0,
-        "dashboard_style": "promo",
+        "dashboard_style": "classic",
         "personalization": {"glow": True, "glow_size": 180,
                             "glow_alpha": 100, "glow_interval": 24,
                             "glow_color": "blue", "glow_soft": 100,
@@ -674,10 +674,10 @@ def _normalize_cfg(raw):
     base.update({k: v for k, v in raw.items() if k in base})
     base["hotkeys"] = {str(k): _as_str(v) for k, v in _as_dict(base["hotkeys"]).items()}
     base["streams"] = _as_dict(base["streams"])
-    base["theme"] = base["theme"] if base["theme"] in ("light", "dark") else "dark"
+    base["theme"] = base["theme"] if base["theme"] in ("light", "dark") else "light"
     base["dashboard_style"] = (base["dashboard_style"]
                                if base["dashboard_style"] in ("promo", "classic")
-                               else "promo")
+                               else "classic")
     base["scene_hotkeys"] = {str(k): _as_str(v) for k, v in _as_dict(base["scene_hotkeys"]).items()}
     base["gang_map"] = {str(k): _as_str(v) for k, v in _as_dict(base["gang_map"]).items()}
     base["bindings"] = {str(k): str(v) for k, v in _as_dict(base["bindings"]).items()}
@@ -1188,7 +1188,32 @@ class Controller:
         """
         try:
             with self._write_lock(did):
-                self.dev(did).set(prop, value)
+                _dev = self.dev(did)
+                # 有些设备的 brightness 实际是枚举（0/1/2 自动/中/高），
+                # 直接发 55 会让 mijiaAPI 抛“无效值”。先收敛到最近合法值。
+                try:
+                    _p = (getattr(_dev, "prop_list", {}) or {}).get(prop)
+                    _vl = getattr(_p, "value_list", None)
+                    if _vl is None and isinstance(_p, dict):
+                        _vl = _p.get("value_list")
+                    _nums = []
+                    for _it in (_vl or []):
+                        _v = _it.get("value") if isinstance(_it, dict) else _it
+                        try:
+                            _nums.append(float(_v))
+                        except Exception:
+                            pass
+                    if _nums and isinstance(value, (int, float)):
+                        if float(value) not in _nums:
+                            _new = min(_nums, key=lambda x: abs(x - float(value)))
+                            logging.getLogger("api").warning(
+                                "属性 %s 不接受 %r，收敛到最近合法值 %r",
+                                prop, value, _new)
+                            value = int(_new) if _new.is_integer() else _new
+                except Exception:
+                    logging.getLogger("api").debug(
+                        "属性值域检查失败", exc_info=True)
+                _dev.set(prop, value)
             return True
         except Exception as e:
             code = getattr(e, "code", None)
