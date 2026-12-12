@@ -586,7 +586,7 @@ def _load_cfg_raw() -> dict:
                     v = ""
                 hot[k] = v
             return {"hotkeys": hot, "streams": data.get("streams") or {},
-                    "theme": data.get("theme", "light"),
+                    "theme": data.get("theme", "dark"),
                     "scene_hotkeys": data.get("scene_hotkeys") or {},
                     "link_groups": data.get("link_groups") or [],
                     "tray_hint_shown": bool(data.get("tray_hint_shown")),
@@ -622,7 +622,7 @@ def _load_cfg_raw() -> dict:
                 logging.getLogger("cfg").warning("已备份损坏配置：%s", bad)
         except Exception:
             pass
-    return {"hotkeys": dict(DEFAULT_HOTKEYS), "streams": {}, "theme": "light",
+    return {"hotkeys": dict(DEFAULT_HOTKEYS), "streams": {}, "theme": "dark",
             "scene_hotkeys": {}, "link_groups": [],
             "tray_hint_shown": False, "gang_map": {}, "bindings": {},
             "unprotect": []}
@@ -644,7 +644,7 @@ def _as_str(v, default=""):
 
 def _default_cfg():
     return {
-        "hotkeys": dict(DEFAULT_HOTKEYS), "streams": {}, "theme": "light",
+        "hotkeys": dict(DEFAULT_HOTKEYS), "streams": {}, "theme": "dark",
         "scene_hotkeys": {}, "link_groups": [], "tray_hint_shown": False,
         "gang_map": {}, "bindings": {}, "unprotect": [],
         "local_scenes": [], "widget_items": {}, "widget_pos": [],
@@ -672,7 +672,7 @@ def _normalize_cfg(raw):
     base.update({k: v for k, v in raw.items() if k in base})
     base["hotkeys"] = {str(k): _as_str(v) for k, v in _as_dict(base["hotkeys"]).items()}
     base["streams"] = _as_dict(base["streams"])
-    base["theme"] = base["theme"] if base["theme"] in ("light", "dark") else "light"
+    base["theme"] = base["theme"] if base["theme"] in ("light", "dark") else "dark"
     base["scene_hotkeys"] = {str(k): _as_str(v) for k, v in _as_dict(base["scene_hotkeys"]).items()}
     base["gang_map"] = {str(k): _as_str(v) for k, v in _as_dict(base["gang_map"]).items()}
     base["bindings"] = {str(k): str(v) for k, v in _as_dict(base["bindings"]).items()}

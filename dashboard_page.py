@@ -36,8 +36,8 @@ def palette():
             "aurora3": QColor(64, 220, 200),
             "text": QColor("#F3F6FB"), "sub": QColor(218, 226, 239, 190),
             "muted": QColor(200, 210, 226, 145),
-            "glass": QColor(255, 255, 255, 18), "sheen": QColor(255, 255, 255, 26),
-            "stroke": QColor(255, 255, 255, 34),
+            "glass": QColor(11, 18, 31, 234), "sheen": QColor(255, 255, 255, 12),
+            "stroke": QColor(255, 255, 255, 32),
             "shadow": QColor(0, 0, 0, 150),
             "accent": QColor("#7BA7FF"), "accent2": QColor("#B59CFF"),
             "good": QColor("#5FE0B7"), "card": QColor("#171A20"),
@@ -334,11 +334,11 @@ class TempCard(GlassCard):
     def paint_content(self, p):
         c = palette()
         r = self.rect()
-        glow = 0.5 + 0.5 * math.sin(self._phase * 1.1)
+        glow = 0.5 if isDarkTheme() else 0.5 + 0.5 * math.sin(self._phase * 1.1)
         g = QRadialGradient(QPointF(r.width() * 0.28, r.height() * 0.40),
-                            min(r.width(), r.height()) * (0.40 + 0.04 * glow))
+                            min(r.width(), r.height()) * (0.28 if isDarkTheme() else 0.34 + 0.03 * glow))
         g.setColorAt(0.0, QColor(c["accent"].red(), c["accent"].green(),
-                                 c["accent"].blue(), int(24 + 16 * glow)))
+                                 c["accent"].blue(), int(12 + 8 * glow)))
         g.setColorAt(1.0, QColor(0, 0, 0, 0))
         p.fillRect(r, g)
 
@@ -433,7 +433,7 @@ class HumidityCard(GlassCard):
         cx = r.width() * 0.76
         cy = r.height() * 0.46
         size = min(r.width(), r.height()) * 0.20
-        size *= 1.0 + 0.05 * math.sin(self._phase * 1.6)
+        size *= 1.0 if isDarkTheme() else 1.0 + 0.03 * math.sin(self._phase * 1.6)
         path = QPainterPath()
         top = QPointF(cx, cy - size)
         path.moveTo(top)
@@ -660,6 +660,10 @@ class StatCard(GlassCard):
                   self._value, _font(30, QFont.Weight.Thin), QColor(c["text"]))
         draw_text(p, QRectF(22, r.height() - 28, r.width() - 40, 18),
                   self._label, _font(10.5), QColor(c["sub"]))
+        p.setPen(Qt.PenStyle.NoPen)
+        _ln = QColor(acc); _ln.setAlpha(190)
+        p.setBrush(_ln)
+        p.drawRoundedRect(QRectF(22, r.height() - 8, 32, 3), 1.5, 1.5)
 
 
 class ActivityCard(GlassCard):
@@ -721,7 +725,7 @@ class ActivityCard(GlassCard):
                 col_ = QColor(c["good"] if live else c["muted"])
                 alpha = 235 if live else 150
                 if live:
-                    wave = 0.5 + 0.5 * math.sin(self._phase * 1.8 - (col + row) * 0.5)
+                    wave = 0.5 if isDarkTheme() else 0.5 + 0.5 * math.sin(self._phase * 1.8 - (col + row) * 0.5)
                     alpha = int(170 + 70 * wave)
                 col_.setAlpha(max(30, min(255, alpha)))
                 p.setPen(Qt.PenStyle.NoPen)
@@ -882,12 +886,18 @@ class DeviceWallCard(GlassCard):
                 self.mapFromGlobal(QCursor.pos()))
             base = QColor(255, 255, 255, 34)
             if isDarkTheme():
-                base = QColor(123, 167, 255, 12)
+                base = QColor(8, 14, 24, 224)
             if hot:
                 base.setAlpha(min(255, base.alpha() + (18 if isDarkTheme() else 22)))
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(base)
             p.drawRoundedRect(rect, 11, 11)
+            if isDarkTheme():
+                _bc = QColor(255, 255, 255, 20); _bc.setAlpha(24 if hot else 18)
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.setPen(QPen(_bc, 1.0))
+                p.drawRoundedRect(rect.adjusted(0.5, 0.5, -0.5, -0.5), 11, 11)
+                p.setPen(Qt.PenStyle.NoPen)
             if hot:
                 p.setBrush(Qt.BrushStyle.NoBrush)
                 gcol = QColor(c["accent"])
@@ -1172,7 +1182,7 @@ class DashboardPage(QWidget):
         self._layout_timer.setInterval(220)
         self._layout_timer.timeout.connect(self._layout_cards)
         self._timer = QTimer(self)
-        self._timer.setInterval(700)   # 氛围动画放慢：静态仪表盘不再 8fps 重绘
+        self._timer.setInterval(1600)  # 静态深色底不再高频重绘，避免闪烁
         self._timer.timeout.connect(self._tick)
         self._timer.start()
 
@@ -1642,6 +1652,15 @@ class DashboardPage(QWidget):
         g = QLinearGradient(0, 0, w * 0.7, h)
         g.setColorAt(0, c["bg1"]); g.setColorAt(0.55, c["bg2"]); g.setColorAt(1, c["bg3"])
         p.fillRect(self.rect(), g)
+        if isDarkTheme():
+            # 极淡的工程网格：只在背景层画，不参与动画。
+            gp = QPen(QColor(255, 255, 255, 7), 1)
+            p.setPen(gp)
+            for xx in range(0, w, 54):
+                p.drawLine(xx, 0, xx, h)
+            for yy in range(0, h, 54):
+                p.drawLine(0, yy, w, yy)
+            p.setPen(Qt.PenStyle.NoPen)
         self._paint_aurora(p, c, w, h)
         if getattr(self, "_dots_on", False):
             dot = QColor("#1D4ED8" if not isDarkTheme() else "#93C5FD")
@@ -1664,29 +1683,39 @@ class DashboardPage(QWidget):
         p.end()
 
     def _paint_aurora(self, p, c, w, h):
-        """用大范围线性渐变代替 121 点曲线 + 12 层描边：极光更柔和，CPU 降一个量级"""
+        """深色模式用静态、低饱和的一层冷光；不再每 700ms 漂移闪烁。
+
+        浅色模式也收紧光球尺寸。背景只在窗口大小/主题变化时重算。
+        """
+        dark = isDarkTheme()
+        phase = 0.0 if dark else self._phase
         p.save()
         p.setPen(Qt.PenStyle.NoPen)
-        for i, (col, speed, ybase, amp) in enumerate((
-                (c["aurora1"], 0.36, 0.30, 0.10),
-                (c["aurora2"], 0.22, 0.55, 0.13),
-                (c["aurora3"], 0.47, 0.78, 0.08))):
-            y = h * (ybase + amp * math.sin(self._phase * speed + i))
-            band = QLinearGradient(0, y - h * 0.30, w, y + h * 0.30)
-            c0 = QColor(col); c0.setAlpha(16)
+        items = ((c["aurora1"], 0.36, 0.30, 0.10),
+                 (c["aurora3"], 0.47, 0.78, 0.08))
+        if not dark:
+            items = ((c["aurora1"], 0.36, 0.30, 0.10),
+                     (c["aurora2"], 0.22, 0.55, 0.13),
+                     (c["aurora3"], 0.47, 0.78, 0.08))
+        for i, (col, speed, ybase, amp) in enumerate(items):
+            y = h * (ybase + amp * math.sin(phase * speed + i))
+            band = QLinearGradient(0, y - h * 0.24, w, y + h * 0.24)
+            c0 = QColor(col); c0.setAlpha(9 if dark else 16)
             c1 = QColor(col); c1.setAlpha(0)
             band.setColorAt(0.0, c1)
             band.setColorAt(0.5, c0)
             band.setColorAt(1.0, c1)
             p.setBrush(band)
-            p.drawRect(QRectF(0, y - h * 0.30, w, h * 0.60))
-        # 缓慢漂移的径向光斑（比整条平移自然）
-        for i, col in enumerate((c["aurora1"], c["aurora2"], c["aurora3"])):
-            cx = w * (0.30 + 0.22 * math.sin(self._phase * 0.11 + i * 2.1))
-            cy = h * (0.35 + 0.18 * math.cos(self._phase * 0.09 + i * 1.7))
-            rad = max(w, h) * (0.30 + 0.05 * math.sin(self._phase * 0.13 + i))
+            p.drawRect(QRectF(0, y - h * 0.24, w, h * 0.48))
+        orbs = ((c["aurora1"], 0.30, 0.35),) if dark else (
+            (c["aurora1"], 0.30, 0.35), (c["aurora2"], 0.52, 0.55),
+            (c["aurora3"], 0.72, 0.70))
+        for i, (col, xbase, ybase) in enumerate(orbs):
+            cx = w * (xbase + (0.0 if dark else 0.18 * math.sin(phase * 0.11 + i * 2.1)))
+            cy = h * (ybase + (0.0 if dark else 0.14 * math.cos(phase * 0.09 + i * 1.7)))
+            rad = max(w, h) * ((0.15 + 0.01 * math.sin(phase * 0.13 + i)) if dark else 0.22)
             gg = QRadialGradient(QPointF(cx, cy), rad)
-            c0 = QColor(col); c0.setAlpha(18)
+            c0 = QColor(col); c0.setAlpha(10 if dark else 15)
             c1 = QColor(col); c1.setAlpha(0)
             gg.setColorAt(0.0, c0)
             gg.setColorAt(1.0, c1)
