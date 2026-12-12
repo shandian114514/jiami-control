@@ -611,6 +611,7 @@ def _load_cfg_raw() -> dict:
                     "confirm_toggle": data.get("confirm_toggle") or [],
                     "unprotect": data.get("unprotect") or [],
                     "personalization": data.get("personalization") or {},
+                    "dashboard_style": data.get("dashboard_style", "promo"),
                     "onboarding_version": int(data.get("onboarding_version") or 0)}
     except Exception:
         logging.getLogger("cfg").exception("读取配置失败，使用默认")
@@ -653,6 +654,7 @@ def _default_cfg():
         "sched_last": {}, "room_icons": {}, "float_widgets": [], "desktop_floats": [],
         "win_geometry": [], "win_maximized": False, "shortcuts_enabled": True,
         "confirm_toggle": [], "onboarding_version": 0,
+        "dashboard_style": "promo",
         "personalization": {"glow": True, "glow_size": 180,
                             "glow_alpha": 100, "glow_interval": 24,
                             "glow_color": "blue", "glow_soft": 100,
@@ -673,6 +675,9 @@ def _normalize_cfg(raw):
     base["hotkeys"] = {str(k): _as_str(v) for k, v in _as_dict(base["hotkeys"]).items()}
     base["streams"] = _as_dict(base["streams"])
     base["theme"] = base["theme"] if base["theme"] in ("light", "dark") else "dark"
+    base["dashboard_style"] = (base["dashboard_style"]
+                               if base["dashboard_style"] in ("promo", "classic")
+                               else "promo")
     base["scene_hotkeys"] = {str(k): _as_str(v) for k, v in _as_dict(base["scene_hotkeys"]).items()}
     base["gang_map"] = {str(k): _as_str(v) for k, v in _as_dict(base["gang_map"]).items()}
     base["bindings"] = {str(k): str(v) for k, v in _as_dict(base["bindings"]).items()}

@@ -1496,6 +1496,12 @@ class WidgetManager(QDialog):
         self._float_btn.clicked.connect(self._float_menu)
         right = QVBoxLayout(); right.setSpacing(4)
         right.addWidget(self._float_btn, 0, Qt.AlignmentFlag.AlignRight)
+        self._make_card_cb = QCheckBox("同时生成单设备悬浮卡", self)
+        self._make_card_cb.setStyleSheet(
+            f"color:{c['sub'].name()};font-size:10.5px;")
+        self._make_card_cb.setToolTip(
+            "保存后把第一台已选可控设备生成一张独立桌面卡")
+        right.addWidget(self._make_card_cb, 0, Qt.AlignmentFlag.AlignRight)
         self._float_status = None
         header.addLayout(right)
         lay.addLayout(header)
@@ -1722,7 +1728,7 @@ class WidgetManager(QDialog):
         ctrl = [d for d in self._devices if str(d.get("control") or "power") != "none"]
         disp = [d for d in self._devices if str(d.get("control") or "power") == "none"]
         self._ctrl_devices, self._disp_devices = ctrl, disp
-        _cols = 2 if self.width() >= 820 else 1
+        _cols = 2
         self._build_group_tab("可控设备", ctrl, "ctrl", cols=_cols)
         self._build_group_tab("只读设备", disp, "disp", cols=_cols)
 
@@ -1962,6 +1968,8 @@ class WidgetManager(QDialog):
 
     def result_data(self):
         return {"devices": sorted(self._selected_devices),
+                "make_card": bool(getattr(self, "_make_card_cb", None)
+                                  and self._make_card_cb.isChecked()),
                 "scenes": sorted(self._selected_scenes),
                 "vertical": self.vertical_cb.isChecked(),
                 "autohide": self.autohide_cb.isChecked(),

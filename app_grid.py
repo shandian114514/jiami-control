@@ -5463,6 +5463,7 @@ class App:
             if _ok:
                 data = dlg.result_data()
                 data["auto_start_migrated"] = True
+                _make_card = bool(data.pop("make_card", False))
                 _gh = data.pop("game_hide", None)
                 c = A.load_cfg()
                 c["widget_items"] = data
@@ -5489,6 +5490,22 @@ class App:
                 else:
                     self._ensure_widget(True)
                     self._refresh_widget()
+                if _make_card:
+                    try:
+                        _want = {str(x) for x in (data.get("devices") or [])
+                                 if str(x) not in ("None", "null", "")}
+                        _devs, _ = self._widget_catalog()
+                        # 必须选可控设备；只读设备生成卡没有可用控件。
+                        _item = next((d for d in _devs
+                                      if str(d.get("did") or d.get("key")) in _want
+                                      and str(d.get("control") or "none") in ("power", "position")),
+                                     None)
+                        if _item is not None:
+                            self._add_device_card(_item)
+                        else:
+                            self._toast("没有可生成悬浮卡的可控设备")
+                    except Exception:
+                        log.debug("生成单设备悬浮卡失败", exc_info=True)
         except Exception:
             log.exception("管理挂件失败")
 
@@ -5499,6 +5516,17 @@ class App:
         _y = rect.center().y() - 52 + _off
         _nx, _ny = self._clamp_float_pos(_x, _y, 260, 104)
         return QPoint(_nx, _ny)
+
+    def _set_dashboard_style(self, style):
+        try:
+            style = "promo" if str(style) == "promo" else "classic"
+            cfg = A.load_cfg(); cfg["dashboard_style"] = style; A.save_cfg(cfg)
+            pg = getattr(self.win, "page_dashboard", None) if self.win else None
+            if pg is not None:
+                pg.set_style(style)
+            self._toast("总览样式已切换")
+        except Exception:
+            log.exception("切换总览样式失败")
 
     def _open_device_card_picker(self):
         if not self._guard_unlocked():
@@ -6467,6 +6495,7 @@ class App:
             pg.widgetManage.connect(self._manage_widget)
             pg.deviceWidgetRequested.connect(self._open_device_widget)
             pg.deviceCardRequested.connect(self._open_device_card_picker)
+            pg.dashboardStyleChanged.connect(self._set_dashboard_style)
             pg.schedulesOpen.connect(self._open_schedules)
             pg.readonlyToggled.connect(self._set_readonly)
             pg.lockToggled.connect(self._set_app_lock)
