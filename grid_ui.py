@@ -1630,34 +1630,9 @@ class GridPage(QWidget):
         _T.singleShot(30, self._intro_cards)
 
     def _intro_cards(self):
-        if getattr(self, "_intro_done", False) or not self.isVisible():
-            return
-        try:
-            from PySide6.QtWidgets import QGraphicsOpacityEffect
-            from PySide6.QtCore import QPropertyAnimation, QEasingCurve, QTimer as _T
-            cards = [c for c in self.cards() if c.isVisible()][:12]
-            if not cards:
-                return
-            self._intro_done = True
-            for i, c in enumerate(cards):
-                eff = QGraphicsOpacityEffect(c)
-                eff.setOpacity(0.0)
-                c.setGraphicsEffect(eff)
-                anim = QPropertyAnimation(eff, b"opacity", c)
-                anim.setDuration(260)
-                anim.setStartValue(0.0)
-                anim.setEndValue(1.0)
-                anim.setEasingCurve(QEasingCurve.Type.OutCubic)
-                def _done(_=None, card=c):
-                    try:
-                        card.setGraphicsEffect(None)
-                    except Exception:
-                        pass
-                anim.finished.connect(_done)
-                _T.singleShot(i * 26, anim.start)
-                c._intro_anim = anim
-        except Exception:
-            log.debug("卡片入场动画失败", exc_info=True)
+        # 不再给场景卡套 QGraphicsOpacityEffect：离屏半透明渲染会让中文发糊，
+        # 主题重建/切页时动画未完成还会留下半透明残影。
+        self._intro_done = True
 
     def resizeEvent(self, e):
         super().resizeEvent(e)

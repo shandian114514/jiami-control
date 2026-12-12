@@ -490,6 +490,8 @@ class App:
             cfg = A.load_cfg()
             before = {**PersonalizeDialog.DEFAULTS,
                       **dict(cfg.get("personalization") or {})}
+            before["dashboard_style"] = str(cfg.get("dashboard_style")
+                                            or before.get("dashboard_style") or "promo")
             dlg = PersonalizeDialog(before, self.win)
             if dlg.show_centered() != 1:
                 return
@@ -498,6 +500,7 @@ class App:
             if after == before:
                 return
             cfg["personalization"] = after
+            cfg["dashboard_style"] = str(after.get("dashboard_style") or "promo")
             A.save_cfg(cfg)
             self._apply_sync_config(after)
             try:
@@ -507,9 +510,15 @@ class App:
             try:
                 self._check_game_mode()
                 self._update_tools()
+                pg = getattr(self.win, "page_dashboard", None) if self.win else None
+                if pg is not None:
+                    pg.set_style(cfg["dashboard_style"])
             except Exception:
                 pass
-            if RestartDialog(self.win).show_centered() == 1:
+            _live = {"dashboard_style", "auto_sync", "sync_interval"}
+            _need_restart = any(before.get(k) != after.get(k)
+                                for k in after if k not in _live)
+            if _need_restart and RestartDialog(self.win).show_centered() == 1:
                 self._restart_app()
         except Exception:
             log.exception("个性化面板打开失败")
@@ -1799,14 +1808,20 @@ class App:
             self._restore_maximized = bool(cfg.get("win_maximized"))
             g = cfg.get("win_geometry")
             if not (isinstance(g, (list, tuple)) and len(g) == 4):
-                return
-            x, y, w, h = [int(v) for v in g]
-            if w < 900 or h < 600:
-                return
-            scr = self.app.screenAt(QPoint(x + w // 2, y + h // 2)) or self.app.primaryScreen()
+                # 首次启动也居中，不沿用 Qt/系统给的随机位置。
+                w, h = self.win.width(), self.win.height()
+            else:
+                _x, _y, w, h = [int(v) for v in g]
+                if w < 900 or h < 600:
+                    w, h = self.win.width(), self.win.height()
+            scr = self.app.primaryScreen()
             if scr is None:
                 return
             av = scr.availableGeometry()
+            w = max(760, min(int(w), av.width()))
+            h = max(470, min(int(h), av.height()))
+            x = av.x() + max(0, (av.width() - w) // 2)
+            y = av.y() + max(0, (av.height() - h) // 2)
             x, y, w, h = self._clamp_window_geometry(x, y, w, h, av)
             self.win.setGeometry(x, y, w, h)
         except Exception:
@@ -2623,6 +2638,8 @@ class App:
         """主题切换后重建窗口，让所有颜色按新主题重新生成"""
         if not self.win:
             return
+        # 切主题不是首次启动，绝对不能再弹新手引导。
+        self._suppress_onboarding = True
         # 先清掉所有弹窗/抽屉/遮罩引用（随窗口一起销毁）
         self._drawer = None
         self._mask = None

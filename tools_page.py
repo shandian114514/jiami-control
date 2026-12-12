@@ -696,27 +696,6 @@ class ToolsPage(QWidget):
             "隐藏", self.widgetHide.emit)
         col.addWidget(self.widget_card)
 
-        # 总览样式：默认新布局，可回退经典统计行
-        self.dash_card = ToolCard(
-            FluentIcon.APPLICATION, "总览样式",
-            "新样式：三张顶部卡 + 4 列设备墙 + 24H 记录；经典样式保留温度大卡和统计行。",
-            body)
-        self.dash_style = ComboBox(self.dash_card)
-        self.dash_style.addItem("新样式（三卡 + 设备墙 + 24H）", "promo")
-        self.dash_style.addItem("经典样式（温度大卡 + 统计行）", "classic")
-        self.dash_style.setMinimumWidth(250)
-        try:
-            import api as _A
-            _cur = str(_A.load_cfg().get("dashboard_style") or "promo")
-        except Exception:
-            _cur = "promo"
-        self.dash_style.setCurrentIndex(0 if _cur == "promo" else 1)
-        self.dash_style.currentIndexChanged.connect(
-            lambda _i: self.dashboardStyleChanged.emit(
-                "promo" if self.dash_style.currentIndex() == 0 else "classic"))
-        self.dash_card.actions.addWidget(self.dash_style)
-        col.addWidget(self.dash_card)
-
         # 全屏守卫
         self.fullscreen_card = ToolCard(
             FluentIcon.APPLICATION, "全屏守卫",

@@ -349,13 +349,15 @@ class TempCard(GlassCard):
                   "全屋平均温度 · %d 个传感器" % len(self._sensors),
                   _font(12, QFont.Weight.Medium), QColor(c["sub"]))
         txt = "%.1f°" % self._shown if self._has else "—"
-        draw_text(p, QRectF(34, int(r.height() * 0.20), r.width() - 60,
-                            int(r.height() * 0.30)),
-                  txt, _font(int(min(r.height() * 0.30, 88)), QFont.Weight.Thin),
+        _num_y = 40 if r.height() < 190 else int(r.height() * 0.22)
+        draw_text(p, QRectF(34, _num_y, r.width() - 60,
+                            int(min(r.height() * 0.34, 80))),
+                  txt, _font(int(min(r.height() * 0.30, 78)), QFont.Weight.Thin),
                   QColor(c["text"]))
 
-        rows = self._sensors[:4]
-        y = int(r.height() * 0.52)
+        rows = [] if r.height() < 135 else self._sensors[:4]
+        y = (int(r.height() - 28) if r.height() < 190
+             else int(r.height() * 0.52))
         avail = int(r.height() - y - 14)
         n = min(len(rows), 4)
         row_h = int(avail / n) if n else 0
@@ -430,8 +432,8 @@ class HumidityCard(GlassCard):
                   "全屋平均湿度 · %d 个传感器" % len(self._sensors),
                   _font(11.5, QFont.Weight.Medium), QColor(c["sub"]))
         txt = "—" if self._value is None else "%d%%" % round(self._value)
-        draw_text(p, QRectF(24, 32, r.width() * 0.55, 44), txt,
-                  _font(32, QFont.Weight.Thin), QColor(c["text"]))
+        draw_text(p, QRectF(24, 38, r.width() * 0.55, 40), txt,
+                  _font(30, QFont.Weight.Thin), QColor(c["text"]))
 
         cx = r.width() * 0.76
         cy = r.height() * 0.46
@@ -514,8 +516,8 @@ class EnergyCard(GlassCard):
                   "实时功率 · 点卡片看明细",
                   _font(11.5, QFont.Weight.Medium), QColor(c["sub"]))
         txt = "—" if self._watt is None else "%d W" % round(self._watt)
-        draw_text(p, QRectF(24, 32, r.width() * 0.55, 42), txt,
-                  _font(30, QFont.Weight.Thin), QColor(c["text"]))
+        draw_text(p, QRectF(24, 38, r.width() * 0.55, 40), txt,
+                  _font(28, QFont.Weight.Thin), QColor(c["text"]))
         if self._energy is not None:
             draw_text(p, QRectF(r.width() * 0.5, 18, r.width() * 0.46 - 26, 18),
                       "今日 %.2f kWh" % self._energy, _font(10.5),
@@ -757,11 +759,22 @@ class DeviceWallCard(GlassCard):
         self._tiles = []
         self._max_tiles = 12
         self._promo_cols = True
+        self._promo_footer = False
+        self._events = []
+        self._scene_count = 0
+        self._footer_h = 0
         self._hover = -1
         # 这里的 _hover 是 tile 下标，不能让基类把它当成整卡悬停。
         self._card_hover_enabled = False
         self._shown = 0
         self._more_rect = None
+
+    def set_events(self, events):
+        self._events = [e for e in (events or []) if isinstance(e, dict)]
+        self.update()
+
+    def set_scene_count(self, n):
+        self._scene_count = int(n or 0)
 
     def set_devices(self, devices):
         items = list(devices or [])
@@ -792,13 +805,20 @@ class DeviceWallCard(GlassCard):
         r = self.rect()
         left, top = 24, 44
         avail_w = r.width() - left * 2
-        avail_h = r.height() - top - 12
+        _footer = 0
+        if getattr(self, "_promo_footer", False) and r.height() > 320:
+            if r.height() < 430:
+                _footer = min(142, max(96, int(r.height() * 0.30)))
+            else:
+                _footer = min(230, max(180, int(r.height() * 0.34)))
+        self._footer_h = _footer
+        avail_h = r.height() - top - _footer - 12
         cols = (4 if getattr(self, "_promo_cols", True) and avail_w >= 620
                 else max(1, int(avail_w // 176)))
         tile_w = (avail_w - (cols - 1) * 8) / cols
         items = list(self._devs)[:int(getattr(self, "_max_tiles", 8) or 8)]
         rows = max(1, int(avail_h // 54))
-        tile_h = min(64, (avail_h - (rows - 1) * 8) / rows)
+        tile_h = min(88, (avail_h - (rows - 1) * 8) / rows)
         rows = max(1, min(rows, (len(items) + cols - 1) // cols or 1))
         # 少设备时贴标题排，不要整块垂直居中留出一大片空白
         top = top + 4
@@ -978,8 +998,73 @@ class DeviceWallCard(GlassCard):
             p.drawRoundedRect(pill, 8, 8)
             draw_text(p, pill, _label, _font(9, QFont.Weight.Medium),
                       QColor("#FFFFFF"), Qt.AlignmentFlag.AlignCenter)
-        # 墙底状态条：把剩余高度用真实计数填满，避免大块空白。
-        if r.height() > 230:
+        if getattr(self, "_promo_footer", False) and self._footer_h > 0:
+            # 宣传图同款：24H 与最近事件放在设备墙内部，而不是三张分离卡片。
+            fy = r.height() - self._footer_h
+            p.setPen(QPen(QColor(c["stroke"]), 1))
+            p.drawLine(QPointF(24, fy), QPointF(r.width() - 24, fy))
+            left_w = int(r.width() * 0.58)
+            # 24H 柱状图
+            draw_text(p, QRectF(24, fy + 10, 220, 18), "24H 设备活跃",
+                      _font(11, QFont.Weight.DemiBold), QColor(c["text"]))
+            draw_text(p, QRectF(24, fy + 27, 260, 13),
+                      "本机操作记录 · 最近 24 小时",
+                      _font(8), QColor(c["muted"]))
+            now = time.time(); buckets = [0] * 24
+            for e in self._events:
+                try:
+                    age = now - float(e.get("ts") or 0)
+                    if 0 <= age < 86400:
+                        buckets[23 - int(age // 3600)] += 1
+                except Exception:
+                    pass
+            maxv = max(buckets) or 1
+            bx0, bx1 = 24, left_w - 24
+            base = r.height() - 38
+            top = fy + 48
+            bw = max(3, (bx1 - bx0 - 23 * 3) / 24)
+            for i, v in enumerate(buckets):
+                h = max(3, (base - top) * (v / maxv))
+                x = bx0 + i * (bw + 3)
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(QColor(c["accent"].red(), c["accent"].green(),
+                                  c["accent"].blue(), 90 + (120 if v else 18)))
+                p.drawRoundedRect(QRectF(x, base - h, bw, h), 2, 2)
+            p.setPen(QPen(QColor(c["stroke"]), 1))
+            p.drawLine(QPointF(bx0, base + 1), QPointF(bx1, base + 1))
+            # 最近事件
+            ex = left_w + 10
+            draw_text(p, QRectF(ex, fy + 10, r.width() - ex - 24, 18), "最近事件",
+                      _font(11, QFont.Weight.DemiBold), QColor(c["text"]))
+            ey = fy + 34
+            if not self._events:
+                draw_text(p, QRectF(ex, ey, r.width() - ex - 24, 20),
+                          "暂无本机记录", _font(9), QColor(c["muted"]))
+            for e in self._events[:4]:
+                try:
+                    ts = time.strftime("%H:%M", time.localtime(float(e.get("ts") or 0)))
+                except Exception:
+                    ts = "--:--"
+                title = str(e.get("title") or e.get("kind") or "事件")
+                draw_text(p, QRectF(ex, ey, 42, 15), ts,
+                          _font(8), QColor(c["muted"]))
+                draw_text(p, QRectF(ex + 46, ey, r.width() - ex - 70, 15), title,
+                          _font(8.5), QColor(c["text"]))
+                ey += 25
+            # 墙底真实计数
+            _on_all = sum(1 for d in self._devs if _wall_online(d))
+            _y = r.height() - 21
+            _chips = [("● %d 在线" % _on_all, c["good"], 24),
+                      ("全屋场景 %d" % self._scene_count, c["muted"],
+                       r.width() - 112)]
+            for _txt, _col, _x in _chips:
+                _rr = QRectF(_x, _y, 104, 18)
+                p.setBrush(QColor(_col.red(), _col.green(), _col.blue(), 16))
+                p.setPen(QPen(QColor(_col.red(), _col.green(), _col.blue(), 55), 1))
+                p.drawRoundedRect(_rr, 9, 9)
+                draw_text(p, _rr, _txt, _font(8), QColor(_col),
+                          Qt.AlignmentFlag.AlignCenter)
+        elif r.height() > 230:
             _on_all = sum(1 for d in self._devs if _wall_online(d))
             _y = r.height() - 27
             _chips = [("● %d 在线" % _on_all, c["good"]),
@@ -1200,6 +1285,11 @@ class DashboardHint(QWidget):
         lay.addStretch(1)
         self._apply_theme()
 
+    def set_text(self, title, sub="", button="打开设备"):
+        self._title.setText(str(title))
+        self._sub.setText(str(sub))
+        self._btn.setText(str(button))
+
     def _apply_theme(self):
         c = palette()
         self._title.setStyleSheet(
@@ -1390,6 +1480,7 @@ class DashboardPage(QWidget):
                 _ev = self._obs_snapshot.get("events") or []
                 self.trend.set_events(_ev)
                 self.events_card.set_events(_ev)
+                self.wall.set_events(_ev)
             except Exception:
                 pass
             if self._obs_overlay is not None:
@@ -1619,11 +1710,12 @@ class DashboardPage(QWidget):
         self.trend.hide(); self.events_card.hide()
         _promo = str(getattr(self, "_style", "promo")) == "promo"
         try:
-            self.wall._max_tiles = 12 if _promo else 999
+            self.wall._max_tiles = 999 if _promo else 999
             self.wall._promo_cols = _promo
+            self.wall._promo_footer = _promo
         except Exception:
             pass
-        if _promo and w >= 1000 and h >= 650:
+        if _promo:
             self._layout_promo(w, h)
             return
         if self._obs_overlay is None or not self._obs_overlay.isVisible():
@@ -1742,10 +1834,12 @@ class DashboardPage(QWidget):
         self._layout_cards()
 
     def _layout_promo(self, w, h):
-        """宣传图结构：三张顶部卡 + 4 列设备墙 + 24h/事件。"""
-        m, gap = 28, 16
-        top_m = 52
-        top_h = min(224, max(176, int(h * 0.26)))
+        """宣传图同款：扁三卡 + 一整张设备墙（下部内嵌 24H/事件）。"""
+        _compact = (w < 1000 or h < 620)
+        m, gap = (14, 8) if _compact else (24, 12)
+        top_m = 56 if _compact else 48
+        top_h = (min(96, max(78, int(h * 0.17))) if _compact
+                 else min(158, max(124, int(h * 0.19))))
         top = []
         if self._has_temp: top.append(self.temp)
         if self._has_hum: top.append(self.hum)
@@ -1760,25 +1854,27 @@ class DashboardPage(QWidget):
                 c.setGeometry(x, top_m, each, top_h)
                 c.show()
                 x += each + gap
-        # 统计卡让位给宣传图布局，数据仍在标题/墙头显示。
         for c in (self.stat_dev, self.stat_on, self.stat_scene, self.stat_room,
                   self.activity):
             c.hide()
+        self.trend.hide(); self.events_card.hide()
         wall_y = top_m + (top_h + gap if top else 0)
-        bottom_h = max(150, min(210, int(h * 0.25)))
-        wall_h = max(170, h - wall_y - bottom_h - gap - m)
+        wall_h = max(180, h - wall_y - m)
         if self._has_wall:
             self.wall.setGeometry(m, wall_y, w - m * 2, wall_h)
+            self.wall._promo_footer = True
+            self.wall.set_scene_count(getattr(self, "_scene_count", 0))
             self.wall.show()
         else:
             self.wall.hide()
-        by = wall_y + (wall_h + gap if self._has_wall else 0)
-        bh = max(120, h - by - m)
-        tw = int((w - m * 2 - gap) * 0.58)
-        self.trend.setGeometry(m, by, tw, bh)
-        self.events_card.setGeometry(m + tw + gap, by, w - m * 2 - tw - gap, bh)
-        self.trend.show(); self.events_card.show()
-        self._hint.hide()
+            self._hint.set_text(
+                "当前账号没有可控设备",
+                "传感器、路由器等只读设备不会出现在设备墙；去设备页查看全部设备。",
+                "打开设备")
+            self._hint.setGeometry(m, wall_y, w - m * 2, wall_h)
+            self._hint.show(); self._hint.raise_()
+        if self._has_wall:
+            self._hint.hide()
         if self._obs_overlay is None or not self._obs_overlay.isVisible():
             try:
                 self._obs_btn.show(); self._place_obs_btn()

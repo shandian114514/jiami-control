@@ -33,7 +33,8 @@ class PersonalizeDialog(QDialog):
         "glow_breath_depth": 22, "voice_chime": False, "motion": True,
         "dots": False,
         "ambient": False, "ambient_color": "blue", "ambient_alpha": 0,
-        "start_page": "dashboard", "auto_sync": True, "sync_interval": 10,
+        "start_page": "dashboard", "dashboard_style": "promo",
+        "auto_sync": True, "sync_interval": 10,
         "flow": True, "game_hide": True, "widget_opacity": 100,
         "dnd_enabled": False, "dnd_from": 22, "dnd_to": 7,
         "widget_lock": False, "cmd_click_close": True,
@@ -74,9 +75,18 @@ class PersonalizeDialog(QDialog):
         title = QLabel("个性化", card)
         title.setStyleSheet(
             f"background:transparent;color:{c['text']};font-size:22px;font-weight:700;")
-        sub = QLabel("调整鼠标光球、背景氛围和提示；保存后重启生效", card)
+        sub = QLabel("调整鼠标光球、背景氛围和总览布局；部分效果保存后立即生效", card)
         sub.setStyleSheet(f"background:transparent;color:{c['sub']};font-size:12.5px;")
         left.addWidget(title); left.addWidget(sub)
+        _srow = QHBoxLayout(); _srow.setSpacing(8)
+        _slab = QLabel("总览布局", card)
+        _slab.setStyleSheet(f"background:transparent;color:{c['muted']};font-size:11px;")
+        self.dash_style = ComboBox(card)
+        self.dash_style.addItem("新样式：三卡 + 设备墙 + 24H")
+        self.dash_style.addItem("经典样式：温度大卡 + 统计行")
+        self.dash_style.setFixedWidth(235)
+        _srow.addWidget(_slab); _srow.addWidget(self.dash_style); _srow.addStretch(1)
+        left.addLayout(_srow)
         head.addLayout(left, 1)
         close = PushButton("×", card)
         close.setFixedSize(30, 30)
@@ -84,7 +94,7 @@ class PersonalizeDialog(QDialog):
             "QPushButton{background:transparent;border:none;font-size:16px;"
             f"color:{c['sub']};}}"
             "QPushButton:hover{background:rgba(128,128,128,40);border-radius:8px;}")
-        close.clicked.connect(self.accept)
+        close.clicked.connect(self.reject)
         head.addWidget(close, 0, Qt.AlignmentFlag.AlignTop)
         lay.addLayout(head)
 
@@ -394,6 +404,11 @@ class PersonalizeDialog(QDialog):
                 ("dashboard", "devices", "smart").index(str(o.get("start_page") or "dashboard")))
         except Exception:
             self.start_page.setCurrentIndex(0)
+        try:
+            self.dash_style.setCurrentIndex(
+                0 if str(o.get("dashboard_style") or "promo") == "promo" else 1)
+        except Exception:
+            self.dash_style.setCurrentIndex(0)
         self.auto_sync.setChecked(bool(o.get("auto_sync", True)))
         self.flow.setChecked(bool(o.get("flow", True)))
         self.game_hide.setChecked(bool(o.get("game_hide", True)))
@@ -469,6 +484,9 @@ class PersonalizeDialog(QDialog):
             "ambient_alpha": int(self.aalpha.value()),
             "start_page": ("dashboard", "devices", "smart")[
                 max(0, min(2, self.start_page.currentIndex()))],
+            "dashboard_style": ("promo"
+                                if self.dash_style.currentIndex() == 0
+                                else "classic"),
             "auto_sync": bool(self.auto_sync.isChecked()),
             "sync_interval": (10, 30, 60)[
                 max(0, min(2, self.sync_interval.currentIndex()))],
