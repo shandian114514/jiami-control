@@ -1,55 +1,80 @@
-﻿# 鍢夌背鏅烘帶 (JiaMi Control)
+# 嘉米智控 (JiaMi Control)
 
-绫冲璁惧妗岄潰鎺у埗绔?路 绗笁鏂归潪瀹樻柟宸ュ叿 路 浣滆€咃細闂數 (Lightning)
+Windows 桌面端米家设备控制工具。第三方、非官方项目，不隶属于小米/米家，也未获得其授权或背书。
 
-> PySide6 + qfluentwidgets锛學indows 10/11 x64銆?> 鎵爜鐧诲綍銆佽澶囧紑鍏炽€佹俯婀垮害璇绘暟銆佺┖璋冩娊婀裤€佹憚鍍忓ご绐楀彛銆佹墜鍔ㄥ満鏅€佸叏灞€蹇嵎閿€?> Token 鍙瓨 Windows 鍑嵁绠＄悊鍣紙keyring锛夛紝鏃ュ織鑷姩鑴辨晱锛屼笉钀芥槑鏂囥€?
-## 鍔熻兘
+- 平台：Windows 10 1809+ / Windows 11，64 位 x64
+- 技术：Python 3.12 + PySide6 + qfluentwidgets
+- 许可证：GPL-3.0
+- 发布页：https://github.com/shandian114514/jiami-control/releases
 
-- 绫冲 App 鎵爜鐧诲綍锛岀櫥褰曟€佸瓨 Windows Credential Manager
-- 璁惧鍒楄〃 / 鎴块棿 / 鍦烘櫙 / 绫诲瀷椤?/ 璁惧澧?- 寮€鍏炽€佷寒搴︺€佽壊娓┿€佺洰鏍囨俯搴︺€佺獥甯樺紑鍚?- 娓╂箍搴︺€佸姛鐜囥€佽兘鑰楄鏁?- 鎽勫儚澶寸獥鍙ｃ€佹墜鍔ㄥ満鏅€佸畾鏃朵换鍔°€佸叏灞€鐑敭
-- 妗岄潰娴獥锛堣澶囥€佹椂閽熴€佷究绛俱€侀瀛愩€佽鏁板櫒绛夛級
-- 鍏ㄥ睆娓告垙鑷姩闅愯棌锛岄€€鍑哄悗鎭㈠
-- 搴旂敤閿併€佹墭鐩樸€佸紑鏈哄惎鍔紙鍙€夛級
+## 功能
 
-## 杩愯
+- 米家 App 扫码登录，登录态保存在 Windows 凭据管理器
+- 设备开关、亮度、色温、空调温度、窗帘开合
+- 全屋温度、湿度、功率、能耗与在线状态
+- 本地场景、米家云端场景、定时任务、全局快捷键
+- 桌面挂件：设备控制小条、单设备悬浮卡、装饰小部件
+- 观测模式、全屏自动隐藏、开机启动、应用锁
+- 总览双布局：新样式（三卡 + 设备墙 + 24H 记录）/ 经典样式
+- 关于与安全面板：许可证、数据处理、已知风险和免责声明
 
-```powershell
-pip install -r requirements.txt
-python main.py
+## 安全边界
+
+- 只控制你本人拥有或已获得明确授权的设备
+- 不控制路由器、网关、光猫、Mesh 节点
+- 不向未授权、未知、只读或已删除设备下发控制
+- 自动测试不使用真实设备
+- 设备离线、能力不匹配或用户取消确认时返回失败，不假装成功
+- 控制失败会按属性回读/回滚，不静默改 UI
+
+## 数据处理
+
+- 米家 token 只存 Windows 凭据管理器，不写配置文件、日志或截图
+- 设备布局、场景、定时、应用锁保存在 `%LOCALAPPDATA%\JiaMiControl`
+- 操作记录只存本机，用于 24H 图表和最近事件
+- 退出登录会清理 keyring、内存 token、Cookie 和旧账号缓存
+- 卸载会删除登录 token，但保留本机配置；重装后需重新扫码
+
+## 安装
+
+1. 从 Releases 下载 `JiaMiControl-<version>-x64.zip`
+2. 解压到全英文路径，等待解压完成
+3. 运行 `JiaMiControl-Setup.exe`
+4. 如遇 SmartScreen：更多信息 → 仍要运行（当前使用自签名证书）
+5. 按向导创建桌面/开始菜单快捷方式
+
+也可以在支持执行命令的 AI 助手里使用：
+
+```text
+帮我把 GitHub 上的开源项目 shandian114514/jiami-control 安装到 D 盘，并创建快捷方式
 ```
 
-瑕佹眰 Python 鈮?3.10锛學indows 10 1809+ / Windows 11锛?4 浣嶃€?
-棣栨杩愯寮瑰嚭浜岀淮鐮侊紝鐢ㄧ背瀹?App 鎵爜銆傚嚟鎹啓鍏?Windows 鍑嵁绠＄悊鍣紝鏈嶅姟鍚?`JiaMiControl`銆?
-## 鏋勫缓
+## 已知风险
 
-```powershell
-pip install pyinstaller
+- 自签名证书会触发 Windows SmartScreen
+- 功能依赖米家云端接口，接口变更、限流或账号风控可能导致部分功能不可用
+- 场景、定时、挂件均为本机逻辑，电脑关机或休眠时不会执行
+- qfluentwidgets 为 GPL-3.0；闭源分发前必须单独确认授权
+- 本项目不提供可用性、安全性或适销性担保
+
+## 开发
+
+```bash
+python -m pip install -r requirements.txt
+python app_grid.py
+```
+
+构建：
+
+```bash
 pyinstaller --noconfirm JiaMiControl.spec
 pyinstaller --noconfirm JiaMiControlSetup.spec
 ```
 
-浜х墿鍦?`dist/`銆傚畨瑁呭櫒榛樿瀹夎鍒?`%LOCALAPPDATA%\Programs\鍢夌背鏅烘帶`锛屽垱寤烘闈?寮€濮嬭彍鍗曞揩鎹锋柟寮忥紱寮€鏈哄惎鍔ㄩ粯璁ゅ叧闂€?
-## 鍗歌浇
+## 许可证
 
-杩愯 `鍗歌浇鍢夌背鏅烘帶.exe`銆傚嵏杞戒細娓呴櫎 Windows 鍑嵁绠＄悊鍣ㄩ噷鐨勭背瀹剁櫥褰?token锛岃澶囬厤缃拰鏈湴璁板綍淇濈暀鍦?`%LOCALAPPDATA%\JiaMiControl`銆?
-## 娴嬭瘯
+GNU GPL-3.0，完整文本见 [LICENSE](LICENSE)。第三方组件许可见 `assets/THIRD_PARTY_NOTICES.txt`。
 
-```powershell
-$env:QT_QPA_PLATFORM='offscreen'
-python tests_control_fixtures.py
-python tests_ui_fixtures.py
-```
+## 免责声明
 
-娴嬭瘯鍙娇鐢ㄤ吉璁惧/浼満鏅紝涓嶅悜鐪熷疄璁惧銆佽矾鐢辨垨缃戝叧涓嬪彂鎺у埗銆?
-## 璁稿彲璇?
-鏈」鐩互 **GNU GPL-3.0** 鍙戝竷锛岃 `LICENSE`銆?
-渚濊禆锛?
-- PySide6 / Qt锛歀GPL-3.0
-- qfluentwidgets锛欸PL-3.0
-
-鍥犱负 qfluentwidgets 鏄?GPL-3.0锛岄棴婧愬垎鍙戝墠蹇呴』鍗曠嫭纭鎺堟潈锛涙湰浠撳簱鎸?GPL-3.0 寮€婧愬彂甯冦€?
-## 鍏嶈矗澹版槑
-
-鏈蒋浠舵槸绗笁鏂广€侀潪瀹樻柟宸ュ叿锛屼笌灏忕背/绫冲鍙婂叾鍏宠仈鍏徃鏃犻毝灞炪€佷唬鐞嗘垨鎺堟潈鍏崇郴銆?
-浠呯敤浜庢帶鍒朵綘鏈汉鎵€鏈夋垨宸茶幏寰楁槑纭巿鏉冪殑璁惧锛涜鍕跨敤浜庤繚娉曘€佷镜鍏ャ€佸共鎵颁粬浜鸿澶囨垨浠讳綍鍗遍櫓鐢ㄩ€斻€備娇鐢ㄩ闄╃敱浣跨敤鑰呰嚜琛屾壙鎷呫€?
-
+本软件仅用于控制你本人拥有或已获得明确授权的设备。禁止用于未经授权的访问、干扰他人设备、绕过访问控制、侵犯隐私或任何违法用途。使用本软件产生的账号、网络、设备与数据风险由使用者自行承担。作者与贡献者不对任何直接或间接损失承担责任。如果你不同意上述条款，请立即停止使用并卸载。

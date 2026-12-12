@@ -346,16 +346,16 @@ class TempCard(GlassCard):
         p.fillRect(r, g)
 
         draw_text(p, QRectF(36, 24, r.width() - 72, 18),
-                  "全屋平均温度 · %d 个传感器" % len(self._sensors),
+                  "全屋平均温度",
                   _font(12, QFont.Weight.Medium), QColor(c["sub"]))
         txt = "%.1f°" % self._shown if self._has else "—"
-        _num_y = 40 if r.height() < 190 else int(r.height() * 0.22)
+        _num_y = 38
         draw_text(p, QRectF(34, _num_y, r.width() - 60,
-                            int(min(r.height() * 0.34, 80))),
-                  txt, _font(int(min(r.height() * 0.30, 78)), QFont.Weight.Thin),
+                            int(min(r.height() * 0.42, 58))),
+                  txt, _font(int(min(r.height() * 0.34, 52)), QFont.Weight.Thin),
                   QColor(c["text"]))
 
-        rows = [] if r.height() < 135 else self._sensors[:4]
+        rows = [] if r.height() < 190 else self._sensors[:4]
         y = (int(r.height() - 28) if r.height() < 190
              else int(r.height() * 0.52))
         avail = int(r.height() - y - 14)
@@ -429,7 +429,7 @@ class HumidityCard(GlassCard):
         c = palette()
         r = self.rect()
         draw_text(p, QRectF(26, 18, r.width() - 52, 18),
-                  "全屋平均湿度 · %d 个传感器" % len(self._sensors),
+                  "平均湿度",
                   _font(11.5, QFont.Weight.Medium), QColor(c["sub"]))
         txt = "—" if self._value is None else "%d%%" % round(self._value)
         draw_text(p, QRectF(24, 38, r.width() * 0.55, 40), txt,
@@ -513,7 +513,7 @@ class EnergyCard(GlassCard):
         c = palette()
         r = self.rect()
         draw_text(p, QRectF(26, 18, r.width() - 52, 18),
-                  "实时功率 · 点卡片看明细",
+                  "实时功率",
                   _font(11.5, QFont.Weight.Medium), QColor(c["sub"]))
         txt = "—" if self._watt is None else "%d W" % round(self._watt)
         draw_text(p, QRectF(24, 38, r.width() * 0.55, 40), txt,
@@ -817,7 +817,7 @@ class DeviceWallCard(GlassCard):
                 else max(1, int(avail_w // 176)))
         tile_w = (avail_w - (cols - 1) * 8) / cols
         items = list(self._devs)[:int(getattr(self, "_max_tiles", 8) or 8)]
-        rows = max(1, int(avail_h // 54))
+        rows = max(1, int(avail_h // 44))
         tile_h = min(88, (avail_h - (rows - 1) * 8) / rows)
         rows = max(1, min(rows, (len(items) + cols - 1) // cols or 1))
         # 少设备时贴标题排，不要整块垂直居中留出一大片空白
@@ -1839,7 +1839,7 @@ class DashboardPage(QWidget):
         m, gap = (14, 8) if _compact else (24, 12)
         top_m = 56 if _compact else 48
         top_h = (min(96, max(78, int(h * 0.17))) if _compact
-                 else min(158, max(124, int(h * 0.19))))
+                 else min(140, max(120, int(h * 0.17))))
         top = []
         if self._has_temp: top.append(self.temp)
         if self._has_hum: top.append(self.hum)
