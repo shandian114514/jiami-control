@@ -18,7 +18,7 @@ os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")   # PySide6 6.12 �
 from PySide6.QtCore import (QEasingCurve, QEvent, QObject, QPoint, QPropertyAnimation,
                             QRect, QTimer, QUrl, Qt, Signal)
 from PySide6.QtGui import (QColor, QIcon, QImage, QLinearGradient, QPainter,
-                           QPainterPath, QPixmap)
+                           QPainterPath, QPalette, QPixmap)
 from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QGraphicsBlurEffect,
                                QGraphicsDropShadowEffect, QGraphicsOpacityEffect,
                                QHBoxLayout, QLabel, QLineEdit, QScroller, QSlider,
@@ -665,7 +665,21 @@ class HotkeyBox(PushButton):
                  placeholder: str = "点击录制"):
         super().__init__(parent)
         self.setFixedSize(width, height)
-        self.setStyleSheet("PushButton{font-size:11px;border-radius:8px;}")
+        try:
+            from qfluentwidgets import isDarkTheme as _idt
+            _fg = "#F2F5FA" if _idt() else "#0B0F17"
+        except Exception:
+            _fg = "#F2F5FA"
+        self.setStyleSheet(
+            f"PushButton{{font-size:11px;border-radius:8px;color:{_fg};}}"
+            f"QPushButton{{color:{_fg};}}"
+            f"PushButton:hover{{color:{_fg};}}")
+        try:
+            _pal = self.palette()
+            _pal.setColor(QPalette.ColorRole.ButtonText, QColor(_fg))
+            self.setPalette(_pal)
+        except Exception:
+            pass
         self._orig = combo or ""
         self._placeholder = placeholder
         self.setText(combo or placeholder)

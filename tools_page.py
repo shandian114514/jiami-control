@@ -118,21 +118,23 @@ class CommandCard(QFrame):
         v = QVBoxLayout(self)
         v.setContentsMargins(18, 14, 18, 14)
         v.setSpacing(6)
-        title = QLabel("口令台", self)
-        title.setStyleSheet(
+        self.title = QLabel("命令台", self)
+        self.title.setStyleSheet(
             f"background:transparent;color:{c['text']};font-size:14px;font-weight:600;")
-        v.addWidget(title)
-        desc = QLabel("像说话一样：打开大灯 / 关掉插座 / 回家 执行。房间本身不能开关，要说设备。", self)
-        desc.setStyleSheet(
+        v.addWidget(self.title)
+        self.desc = QLabel("打开灯 / 关空调 / 执行场景；支持本地语音开关，说设备名即可。", self)
+        self.desc.setStyleSheet(
             f"background:transparent;color:{c['sub']};font-size:12.5px;")
-        v.addWidget(desc)
+        v.addWidget(self.desc)
         from PySide6.QtWidgets import QLineEdit, QListWidget, QListWidgetItem
         self.edit = QLineEdit(self)
         self.edit.setPlaceholderText("输入口令：打开大灯")
         self.edit.setClearButtonEnabled(True)
         self.edit.setStyleSheet(
             f"QLineEdit{{background:{c['tile']};border:1px solid {c['line']};"
-            "border-radius:10px;padding:8px 12px;font-size:13px;}"
+            f"border-radius:10px;padding:8px 12px;font-size:13px;color:{c['text']};"
+            f"selection-background-color:{c['accent']};selection-color:#FFFFFF;"
+            f"placeholder-text-color:{c['muted']};}}"
             f"QLineEdit:focus{{border:1px solid {c['accent']};}}")
         self.edit.textChanged.connect(self._refresh)
         self.edit.returnPressed.connect(self._accept)
@@ -143,6 +145,7 @@ class CommandCard(QFrame):
         hk_lab.setStyleSheet(
             f"background:transparent;color:{c['sub']};font-size:11px;")
         hk_row.addWidget(hk_lab)
+        self._hk_lab = hk_lab
         from ui import HotkeyBox
         self.hotkey = HotkeyBox("", self, width=150, height=26,
                                 placeholder="未设置（点此录制）")
@@ -150,14 +153,16 @@ class CommandCard(QFrame):
         hk_row.addWidget(self.hotkey)
         clear = QPushButton("清除", self)
         clear.setStyleSheet(
-            "QPushButton{background:transparent;border:none;font-size:11px;}")
+            f"QPushButton{{background:transparent;border:none;font-size:11px;color:{_c()['text']};}}"
+            "QPushButton:hover{color:#8CC8FF;}")
         clear.clicked.connect(self._clear_hotkey)
+        self._clear_btn = clear
         hk_row.addWidget(clear)
         hk_row.addStretch(1)
         v.addLayout(hk_row)
         from qfluentwidgets import CheckBox as _CB
         self.voice_auto = _CB("打开口令台时自动开始语音", self)
-        self.voice_auto.setStyleSheet("font-size:11px;")
+        self.voice_auto.setStyleSheet(f"font-size:11px;color:{c['text']};")
         self.voice_auto.setChecked(True)
         self.voice_auto.toggled.connect(self.voiceAutoChanged.emit)
         v.addWidget(self.voice_auto)
@@ -168,8 +173,10 @@ class CommandCard(QFrame):
         self.list.setMaximumHeight(128)
         self.list.setStyleSheet(
             f"QListWidget{{background:{c['tile']};border:1px solid {c['line']};"
-            "border-radius:10px;font-size:12.5px;padding:4px;}"
-            "QListWidget::item{padding:8px 6px;border-radius:7px;}")
+            f"border-radius:10px;font-size:12.5px;padding:4px;color:{c['text']};}}"
+            f"QListWidget::item{{padding:8px 6px;border-radius:7px;color:{c['text']};}}"
+            f"QListWidget::item:selected{{background:{c['accent']};color:#FFFFFF;}}"
+            f"QListWidget::item:disabled{{color:{c['muted']};}}")
         self.list.hide()
         self.list.itemClicked.connect(lambda _: self._accept())
         v.addWidget(self.list)
@@ -178,6 +185,41 @@ class CommandCard(QFrame):
         self.recent_row.setSpacing(6)
         v.addLayout(self.recent_row)
         self._matches = []
+
+    def refresh_theme(self):
+        """主题切换后重刷命令台内部控件，避免深底黑字。"""
+        c = _c()
+        self.setStyleSheet(
+            f"#CommandCard{{background:{c['card']};border:1px solid {c['line']};"
+            "border-radius:16px;}")
+        try:
+            self.title.setStyleSheet(
+                f"background:transparent;color:{c['text']};font-size:14px;font-weight:600;")
+            self.desc.setStyleSheet(
+                f"background:transparent;color:{c['sub']};font-size:12.5px;")
+        except Exception:
+            pass
+        self.edit.setStyleSheet(
+            f"QLineEdit{{background:{c['tile']};border:1px solid {c['line']};"
+            f"border-radius:10px;padding:8px 12px;font-size:13px;color:{c['text']};"
+            f"selection-background-color:{c['accent']};selection-color:#FFFFFF;"
+            f"placeholder-text-color:{c['muted']};}}"
+            f"QLineEdit:focus{{border:1px solid {c['accent']};}}")
+        self.list.setStyleSheet(
+            f"QListWidget{{background:{c['tile']};border:1px solid {c['line']};"
+            f"border-radius:10px;font-size:12.5px;padding:4px;color:{c['text']};}}"
+            f"QListWidget::item{{padding:8px 6px;border-radius:7px;color:{c['text']};}}"
+            f"QListWidget::item:selected{{background:{c['accent']};color:#FFFFFF;}}"
+            f"QListWidget::item:disabled{{color:{c['muted']};}}")
+        try:
+            self._clear_btn.setStyleSheet(
+                f"QPushButton{{background:transparent;border:none;font-size:11px;color:{c['text']};}}"
+                "QPushButton:hover{color:#8CC8FF;}")
+            self.voice_auto.setStyleSheet(f"font-size:11px;color:{c['text']};")
+            self._hk_lab.setStyleSheet(
+                f"background:transparent;color:{c['text']};font-size:11px;")
+        except Exception:
+            pass
 
     def _on_hotkey(self, combo):
         combo = str(combo or "")
@@ -835,6 +877,10 @@ class ToolsPage(QWidget):
         for lab in self.findChildren(QLabel):
             if lab is self.sub:
                 continue
+        try:
+            self.cmd.refresh_theme()
+        except Exception:
+            pass
 
     def set_personalization(self, opts):
         try:

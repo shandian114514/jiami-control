@@ -97,6 +97,10 @@ class GlassCard(QWidget):
         self._spot_rt = 0.0
         self._reveal = 1.0
         self._anim = None
+        # 悬停只复用这一条动画，避免快速 enter/leave 时两条动画互相抢 hoverValue。
+        self._hover_anim = QPropertyAnimation(self, b"hoverValue", self)
+        self._hover_anim.setDuration(180)
+        self._hover_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
         self._shadow = None
         if shadow:
             eff = QGraphicsDropShadowEffect(self)
@@ -130,25 +134,23 @@ class GlassCard(QWidget):
         self._bg_cache = None
         self.update()
 
+    def _animate_hover(self, target):
+        try:
+            self._hover_anim.stop()
+            self._hover_anim.setStartValue(float(self._hover))
+            self._hover_anim.setEndValue(float(target))
+            self._hover_anim.start()
+        except Exception:
+            self._hover = float(target)
+            self.update()
+
     def enterEvent(self, e):
-        a = QPropertyAnimation(self, b"hoverValue", self)
-        a.setDuration(240)
-        a.setStartValue(self._hover)
-        a.setEndValue(1.0)
-        a.setEasingCurve(QEasingCurve.Type.OutCubic)
-        self._anim = a
-        a.start()
+        self._animate_hover(1.0)
         super().enterEvent(e)
 
     def leaveEvent(self, e):
         self._spot = None
-        a = QPropertyAnimation(self, b"hoverValue", self)
-        a.setDuration(240)
-        a.setStartValue(self._hover)
-        a.setEndValue(0.0)
-        a.setEasingCurve(QEasingCurve.Type.OutCubic)
-        self._anim = a
-        a.start()
+        self._animate_hover(0.0)
         super().leaveEvent(e)
 
     def mouseMoveEvent(self, e):
