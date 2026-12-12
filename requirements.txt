@@ -1,0 +1,8 @@
+mijiaAPI==5.0.0
+PySide6>=6.6
+PySide6-Fluent-Widgets>=1.6.1
+qrcode>=8.0
+pillow>=10.0
+keyring>=24.0
+keyboard>=0.13.5
+pywin32>=306

@@ -1,0 +1,1966 @@
+# -*- coding: utf-8 -*-
+# Fingerprint: Created by Lightning - JiaMi Control
+"""桌面挂件（原创形态，不照搬别人的顶部条）
+
+设计点：
+1. 一枚可收起的悬浮胶囊：鼠标移开自动缩成小圆球，移上去展开，不挡桌面
+2. 每格不是"设备开关"，而是「实时读数 + 开关」：功率/温度/开合度直接显示
+3. 支持设备、场景、联动组三种条目；联动组一格控制整组
+4. 位置、方向、是否自动收起都存在本地配置里
+"""
+from __future__ import annotations
+
+import device_spec as _S
+import logging
+import math
+import sys
+
+from PySide6.QtCore import (QEasingCurve, QEvent, QPoint, QPointF, QPropertyAnimation,
+                            Property, QRect, QRectF, QSize, Qt, QTimer,
+                            QVariantAnimation, Signal)
+from PySide6.QtGui import (QColor, QCursor, QFont, QFontMetrics,
+                           QGuiApplication, QLinearGradient, QPainter,
+                           QPainterPath, QPen, QShortcut)
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QDialog,
+                               QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu,
+                               QPushButton, QListWidget, QListWidgetItem,
+                               QRadioButton, QSlider, QTabWidget, QVBoxLayout,
+                               QWidget)
+from qfluentwidgets import (CheckBox, ComboBox, LineEdit, PrimaryPushButton,
+                            PushButton, RadioButton, isDarkTheme)
+
+log = logging.getLogger("jiami.widget")
+
+
+def _win32_topmost(widget):
+    """Qt 的 StaysOnTop 在部分窗口组合下会掉层；用 HWND_TOPMOST 再压一次。"""
+    try:
+        if sys.platform != "win32":
+            return
+        import ctypes
+        hwnd = int(widget.winId())
+        if not hwnd:
+            return
+        ctypes.windll.user32.SetWindowPos(
+            hwnd, -1, 0, 0, 0, 0, 0x0002 | 0x0001 | 0x0010)
+    except Exception:
+        pass
+
+
+class _AutoHideMenu(QMenu):
+    """右键菜单：鼠标离开后淡出关闭，不抢挂件的自动收起逻辑。"""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._leave = QTimer(self)
+        self._leave.setSingleShot(True)
+        self._leave.setInterval(280)
+        self._leave.timeout.connect(self._fade_close)
+        self._closing = False
+
+    def enterEvent(self, e):
+        self._leave.stop()
+        super().enterEvent(e)
+
+    def leaveEvent(self, e):
+        self._leave.start()
+        super().leaveEvent(e)
+
+    def _fade_close(self):
+        if self._closing or self.underMouse():
+            return
+        self._closing = True
+        a = QPropertyAnimation(self, b"windowOpacity", self)
+        a.setDuration(120)
+        a.setStartValue(float(self.windowOpacity()))
+        a.setEndValue(0.0)
+        a.finished.connect(self.close)
+        a.start()
+        self._fade = a
+import device_props as _DP
+
+
+def _palette():
+    dark = isDarkTheme()
+    if dark:
+        return {"bg1": QColor(30, 33, 40, 235), "bg2": QColor(20, 22, 28, 242),
+                "stroke": QColor(255, 255, 255, 38), "text": QColor("#F2F5FA"),
+                "sub": QColor(210, 218, 230, 160), "muted": QColor(200, 210, 226, 110),
+                "chip": QColor(255, 255, 255, 14), "accent": QColor("#7BA7FF"),
+                "good": QColor("#5FE0B7"), "bad": QColor("#FFB4A8"),
+                "card": "#171A20", "line": "#2A2E36", "tile": "#1E2228"}
+    return {"bg1": QColor(255, 255, 255, 238), "bg2": QColor(244, 247, 252, 242),
+            "stroke": QColor(255, 255, 255, 220), "text": QColor("#0B0F17"),
+            "sub": QColor(61, 71, 87, 210), "muted": QColor(122, 132, 150),
+            "chip": QColor(15, 23, 42, 10), "accent": QColor("#2F6BFF"),
+            "good": QColor("#12B886"), "bad": QColor("#E8590C"),
+            "card": "#FFFFFF", "line": "#EEF0F3", "tile": "#F6F8FC"}
+
+
+def _font(size, weight=QFont.Weight.Medium):
+    f = QFont("Microsoft YaHei UI")
+    f.setPixelSize(size)
+    f.setWeight(weight)
+    return f
+
+
+class WidgetDetails(QDialog):
+    """挂件属性小窗：传感器/不可控设备显示实时读数，窗帘直接给滑杆。"""
+
+    positionSet = Signal(int)
+    powerSet = Signal(bool)
+    brightnessSet = Signal(int)
+    tempSet = Signal(float)
+    def __init__(self):
+        super().__init__(None)
+        self.setWindowFlags(Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
+                            | Qt.WindowType.WindowStaysOnTopHint)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setFixedWidth(286)
+        self._item = None
+        self._temp_min, self._temp_max = 16.0, 30.0
+        self._temp_step = 0.5
+        self._bright_min, self._bright_max = 1, 100
+        self._bright_step = 1
+        self._pos_min, self._pos_max = 0, 100
+        self._pos_step = 1
+        self._activated = False
+        self._fading_out = False
+        self.setMouseTracking(True)
+        self._leave_timer = QTimer(self)
+        self._leave_timer.setSingleShot(True)
+        self._leave_timer.setInterval(320)
+        self._leave_timer.timeout.connect(self._fade_close)
+        self._topmost_timer = QTimer(self)
+        self._topmost_timer.setInterval(2200)
+        self._topmost_timer.timeout.connect(lambda: _win32_topmost(self))
+        self._card = QFrame(self)
+        self._card.setObjectName("wdCard")
+        root = QVBoxLayout(self); root.setContentsMargins(0, 0, 0, 0)
+        root.addWidget(self._card)
+        self._lay = QVBoxLayout(self._card)
+        self._lay.setContentsMargins(18, 14, 18, 14); self._lay.setSpacing(7)
+        self._title = QLabel("", self._card)
+        self._title.setStyleSheet("background:transparent;font-size:16px;font-weight:700;")
+        self._sub = QLabel("", self._card)
+        self._sub.setStyleSheet("background:transparent;font-size:11px;")
+        head = QHBoxLayout()
+        self._badge = QLabel("", self._card)
+        self._badge.setFixedSize(28, 28)
+        self._badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        head.addWidget(self._badge)
+        head.addWidget(self._title, 1)
+        close = QPushButton("×", self._card)
+        close.setFixedSize(22, 22)
+        close.setStyleSheet("QPushButton{background:transparent;border:none;font-size:14px;}"
+                            "QPushButton:hover{background:rgba(128,128,128,36);border-radius:6px;}")
+        close.clicked.connect(self.close)
+        head.addWidget(close, 0, Qt.AlignmentFlag.AlignTop)
+        self._lay.addLayout(head); self._lay.addWidget(self._sub)
+        self._rows = QVBoxLayout(); self._rows.setSpacing(5)
+        self._lay.addLayout(self._rows)
+        self._pos_box = QFrame(self._card)
+        self._pos_box.setStyleSheet("background:transparent;")
+        _pl = QVBoxLayout(self._pos_box)
+        _pl.setContentsMargins(0, 4, 0, 0); _pl.setSpacing(4)
+        _prow = QHBoxLayout()
+        self._pos_lbl = QLabel("开合 0%", self._pos_box)
+        self._pos_lbl.setStyleSheet("background:transparent;font-size:11.5px;")
+        _prow.addWidget(self._pos_lbl); _prow.addStretch(1)
+        _pl.addLayout(_prow)
+        self._pos_slider = QSlider(Qt.Orientation.Horizontal, self._pos_box)
+        self._pos_slider.setRange(0, 100)
+        self._pos_slider.setStyleSheet(
+            "QSlider::groove:horizontal{height:6px;border-radius:3px;background:rgba(140,150,170,70);}"
+            "QSlider::sub-page:horizontal{background:#2F6BFF;border-radius:3px;}"
+            "QSlider::handle:horizontal{width:16px;height:16px;margin:-5px 0;"
+            "border-radius:8px;background:#FFFFFF;border:1px solid #C9D0DB;}"
+            "QSlider::sub-page:horizontal:disabled{background:#AEB8C8;}"
+            "QSlider::handle:horizontal:disabled{background:#E4E8EF;"
+            "border:1px solid #AEB8C8;}")
+        self._pos_slider.valueChanged.connect(
+            lambda v: self._pos_lbl.setText("开合 %d%%" % int(v)))
+        self._pos_slider.sliderReleased.connect(
+            lambda: self.positionSet.emit(int(self._pos_slider.value())))
+        self._pos_slider.valueChanged.connect(
+            lambda v: self._slider_commit(self._pos_slider, v, "position"))
+        _pl.addWidget(self._pos_slider)
+        _prow2 = QHBoxLayout(); _prow2.setSpacing(6)
+        _open = PushButton("打开", self._pos_box)
+        _stop = PushButton("关闭", self._pos_box)
+        _open.setFixedHeight(28); _stop.setFixedHeight(28)
+        _open.clicked.connect(lambda: self._goto_position(100))
+        _stop.clicked.connect(lambda: self._goto_position(0))
+        _prow2.addWidget(_open); _prow2.addWidget(_stop)
+        _prow2.addStretch(1)
+        _pl.addLayout(_prow2)
+        self._lay.addWidget(self._pos_box)
+        self._pos_box.hide()
+        self._ctl_box = QFrame(self._card)
+        self._ctl_box.setStyleSheet("background:transparent;")
+        _cl = QVBoxLayout(self._ctl_box)
+        _cl.setContentsMargins(0, 4, 0, 0); _cl.setSpacing(5)
+        self._power_btn = PushButton("开", self._ctl_box)
+        self._power_btn.setFixedHeight(30)
+        self._power_btn.clicked.connect(self._toggle_power)
+        _cl.addWidget(self._power_btn)
+        self._bright_row = QWidget(self._ctl_box)
+        _br = QVBoxLayout(self._bright_row)
+        _br.setContentsMargins(0, 0, 0, 0); _br.setSpacing(2)
+        self._bright_lbl = QLabel("亮度 0%", self._bright_row)
+        self._bright_lbl.setStyleSheet("background:transparent;font-size:11.5px;")
+        _br.addWidget(self._bright_lbl)
+        self._bright = QSlider(Qt.Orientation.Horizontal, self._bright_row)
+        self._bright.setRange(1, 100)
+        self._bright.valueChanged.connect(
+            lambda v: self._bright_lbl.setText("亮度 %d%%" % int(v)))
+        self._bright.sliderReleased.connect(
+            lambda: self.brightnessSet.emit(int(self._bright.value())))
+        self._bright.valueChanged.connect(
+            lambda v: self._slider_commit(self._bright, v, "brightness"))
+        _br.addWidget(self._bright)
+        _cl.addWidget(self._bright_row)
+        self._temp_row = QWidget(self._ctl_box)
+        _tr = QHBoxLayout(self._temp_row)
+        _tr.setContentsMargins(0, 0, 0, 0); _tr.setSpacing(6)
+        _minus = PushButton("−", self._temp_row); _minus.setFixedSize(32, 30)
+        _plus = PushButton("+", self._temp_row); _plus.setFixedSize(32, 30)
+        self._temp_lbl = QLabel("--", self._temp_row)
+        self._temp_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._temp_lbl.setStyleSheet("background:transparent;font-size:16px;font-weight:700;")
+        _minus.clicked.connect(lambda: self._step_temp(-1))
+        _plus.clicked.connect(lambda: self._step_temp(1))
+        _tr.addWidget(_minus); _tr.addWidget(self._temp_lbl, 1); _tr.addWidget(_plus)
+        _cl.addWidget(self._temp_row)
+        self._lay.addWidget(self._ctl_box)
+        self._ctl_box.hide()
+        c = _palette()
+        self._card.setStyleSheet(
+            f"#wdCard{{background:{c['card']};border:1px solid {c['line']};border-radius:16px;}}")
+        self._title.setStyleSheet(f"background:transparent;color:{c['text'].name()};font-size:16px;font-weight:700;")
+        self._sub.setStyleSheet(f"background:transparent;color:{c['sub'].name()};font-size:11px;")
+
+    def set_item(self, it, pos=None):
+        # 鼠标离开启动的淡出可能还没结束；先停掉，否则它会在新内容显示后 close()
+        try:
+            _fade = getattr(self, "_fade", None)
+            if _fade is not None:
+                _fade.stop()
+        except Exception:
+            pass
+        try:
+            self.setWindowOpacity(1.0)
+        except Exception:
+            pass
+        self._item = dict(it or {})
+        c = _palette()
+        _name = str(it.get("name") or "设备")
+        _fm = QFontMetrics(_font(15, QFont.Weight.Bold))
+        self._title.setText(_fm.elidedText(_name, Qt.TextElideMode.ElideRight, 178))
+        self._title.setToolTip(_name)
+        self._badge.setText(str(it.get("badge") or (it.get("name") or "设")[:1]))
+        self._badge.setStyleSheet(
+            f"background:rgba(47,107,255,28);color:{c['accent'].name()};"
+            "border-radius:8px;font-size:11px;font-weight:700;")
+        _onl_raw = it.get("online")
+        try:
+            _online = True if _onl_raw is None else _S.as_bool(_onl_raw)
+        except Exception:
+            _online = True
+        _ctl = str(it.get("control") or "")
+        if not _online:
+            self._sub.setText("离线 · 控制不可用")
+        elif _ctl == "none":
+            self._sub.setText("只读设备 · 暂不支持控制")
+        else:
+            self._sub.setText("设备属性")
+        while self._rows.count():
+            w = self._rows.takeAt(0).widget()
+            if w is not None:
+                # deleteLater 要等事件循环，旧值会和新值叠在一起；
+                # 先隐藏并脱离布局，再销毁，避免实时刷新时文字重影。
+                w.hide()
+                w.setParent(None)
+                w.deleteLater()
+        props = dict(it.get("props") or {})
+        rows = _DP.rows(props)
+        for label, value in rows:
+            self._row(label, value)
+        if not rows:
+            if _onl_raw is not None:
+                self._row("状态", "在线" if _online else "离线")
+            else:
+                self._row("状态", str(it.get("sub") or "暂无实时读数"))
+        if _ctl == "none":
+            self._row("控制", "暂不支持")
+        _control = str(it.get("control") or "")
+        self._pos_box.setEnabled(_online)
+        # 每次换设备先复位，别把上一台的范围带到下一台
+        self._temp_min, self._temp_max = 16.0, 30.0
+        self._temp_step = 0.5
+        self._bright_min, self._bright_max = 1, 100
+        self._bright_step = 1
+        self._pos_min, self._pos_max = 0, 100
+        self._pos_step = 1
+        _ranges = dict(it.get("ranges") or {})
+        try:
+            if "temp" in _ranges:
+                self._temp_min = float(_ranges["temp"][0])
+                self._temp_max = float(_ranges["temp"][1])
+                if len(_ranges["temp"]) >= 3:
+                    _ts = float(_ranges["temp"][2])
+                    if _ts > 0:
+                        self._temp_step = _ts
+            if "brightness" in _ranges:
+                self._bright_min = int(float(_ranges["brightness"][0]))
+                self._bright_max = int(float(_ranges["brightness"][1]))
+                if len(_ranges["brightness"]) >= 3:
+                    self._bright_step = max(1, int(float(
+                        _ranges["brightness"][2])))
+            if "position" in _ranges:
+                self._pos_min = int(float(_ranges["position"][0]))
+                self._pos_max = int(float(_ranges["position"][1]))
+                if len(_ranges["position"]) >= 3:
+                    self._pos_step = max(1, int(float(
+                        _ranges["position"][2])))
+        except Exception:
+            pass
+        if _control == "position":
+            try:
+                _pv = int(float(props.get("position", 0) or 0))
+            except Exception:
+                _pv = 0
+            if not self._pos_slider.isSliderDown():
+                self._pos_slider.setRange(self._pos_min, self._pos_max)
+                self._pos_slider.setSingleStep(self._pos_step)
+                self._pos_slider.blockSignals(True)
+                self._pos_slider.setValue(max(self._pos_min, min(self._pos_max, _pv)))
+                self._pos_slider.blockSignals(False)
+                self._pos_lbl.setText("开合 %d%%" % max(
+                    self._pos_min, min(self._pos_max, _pv)))
+            self._pos_box.show()
+        else:
+            self._pos_box.hide()
+        if _control == "power":
+            self._on_state = bool(it.get("on"))
+            self._power_btn.setText("关闭设备" if self._on_state else "打开设备")
+            self._power_btn.setStyleSheet(
+                "QPushButton{background:%s;color:#FFFFFF;border:none;border-radius:8px;"
+                "font-size:12px;font-weight:600;}"
+                "QPushButton:disabled{background:#AEB8C8;color:#FFFFFF;}"
+                % ("#E8590C" if self._on_state else "#2F6BFF"))
+            _caps = dict(it.get("caps") or {})
+            self._power_btn.setVisible(bool(_caps.get("has_power", True)))
+            _bk = next((k for k in ("brightness", "brightness-level",
+                                    "brightness_level")
+                        if props.get(k) is not None), None)
+            if "brightness" in _caps:
+                _has_bright = bool(_caps.get("brightness")) and _bk is not None
+            else:
+                _has_bright = _bk is not None
+            self._bright_row.setVisible(_has_bright)
+            if _has_bright:
+                try:
+                    _bv = int(float(props.get(_bk) or 1))
+                except Exception:
+                    _bv = 1
+                if not self._bright.isSliderDown():
+                    self._bright.setRange(self._bright_min, self._bright_max)
+                    self._bright.setSingleStep(self._bright_step)
+                    self._bright.blockSignals(True); self._bright.setValue(
+                        max(self._bright_min, min(self._bright_max, _bv)))
+                    self._bright.blockSignals(False)
+                    self._bright_lbl.setText("亮度 %d%%" % max(
+                        self._bright_min, min(self._bright_max, _bv)))
+            _tk = next((k for k in ("target_temperature", "target-temperature",
+                                    "temperature", "temp")
+                        if props.get(k) is not None), None)
+            if "target_temp" in _caps:
+                _has_temp = bool(_caps.get("target_temp")) and _tk is not None
+            else:
+                _has_temp = _tk is not None
+            self._temp_row.setVisible(_has_temp)
+            if _has_temp:
+                try:
+                    self._temp_state = max(self._temp_min, min(
+                        self._temp_max, float(props.get(_tk))))
+                except Exception:
+                    self._temp_state = (self._temp_min + self._temp_max) / 2.0
+                self._temp_lbl.setText("%.1f°C" % self._temp_state)
+            self._ctl_box.setEnabled(_online)
+            self._ctl_box.setVisible(bool(
+                _caps.get("has_power", True) or _has_bright or _has_temp))
+        else:
+            self._ctl_box.hide()
+        self.adjustSize()
+        if pos is not None:
+            _scr = QGuiApplication.screenAt(pos)
+            if _scr is None:
+                _scr = self.screen()
+            scr = _scr.availableGeometry() if _scr else None
+            x, y = pos.x() + 12, pos.y() + 12
+            if scr is not None:
+                x = max(scr.left(), min(x, scr.right() - self.width() + 1))
+                y = max(scr.top(), min(y, scr.bottom() - self.height() + 1))
+            self.move(x, y)
+        was = self.isVisible()
+        if not was:
+            self.show(); self.raise_(); self.activateWindow()
+            _win32_topmost(self)
+            QTimer.singleShot(320, self._mark_activated)
+            try:
+                self.setWindowOpacity(0.0)
+                a = QPropertyAnimation(self, b"windowOpacity", self)
+                a.setDuration(150); a.setStartValue(0.0); a.setEndValue(1.0)
+                a.setEasingCurve(QEasingCurve.Type.OutCubic); a.start()
+                self._fade = a
+            except Exception:
+                self.setWindowOpacity(1.0)
+        else:
+            # 实时刷新只更新内容，不重新 activate，否则每 4 秒抢一次焦点
+            _win32_topmost(self)
+            self.update()
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        self._topmost_timer.start()
+        QTimer.singleShot(0, lambda: _win32_topmost(self))
+
+    def hideEvent(self, e):
+        self._topmost_timer.stop()
+        super().hideEvent(e)
+
+    def closeEvent(self, e):
+        try:
+            self._topmost_timer.stop()
+            self._leave_timer.stop()
+            self._fade.stop()
+        except Exception:
+            pass
+        self._fading_out = False
+        try:
+            self.setWindowOpacity(0.0)
+        except Exception:
+            pass
+        super().closeEvent(e)
+
+    def enterEvent(self, e):
+        self._leave_timer.stop()
+        try:
+            if getattr(self, "_fading_out", False):
+                _f = getattr(self, "_fade", None)
+                if _f is not None:
+                    _f.stop()
+                self._fading_out = False
+                self.setWindowOpacity(1.0)
+        except Exception:
+            pass
+        super().enterEvent(e)
+
+    def leaveEvent(self, e):
+        self._leave_timer.start()
+        super().leaveEvent(e)
+
+    def _fade_close(self):
+        if self.underMouse():
+            return
+        try:
+            a = QPropertyAnimation(self, b"windowOpacity", self)
+            a.setDuration(120); a.setStartValue(float(self.windowOpacity()))
+            a.setEndValue(0.0); a.finished.connect(self.close)
+            a.start(); self._fade = a
+        except Exception:
+            self.close()
+
+    def keyPressEvent(self, e):
+        if e.key() == Qt.Key.Key_Escape:
+            self.close(); return
+        super().keyPressEvent(e)
+
+    def _mark_activated(self):
+        self._activated = True
+
+    def event(self, e):
+        if e.type() == QEvent.Type.WindowActivate:
+            self._activated = True
+        elif e.type() == QEvent.Type.WindowDeactivate and self._activated:
+            QTimer.singleShot(180, self._close_if_inactive)
+        return super().event(e)
+
+    def _close_if_inactive(self):
+        try:
+            if self._activated and not self.isActiveWindow():
+                self._fade_close()
+        except Exception:
+            pass
+
+    def _slider_commit(self, slider, value, kind):
+        if slider.isSliderDown():
+            return
+        if kind == "position":
+            self.positionSet.emit(int(value))
+        else:
+            self.brightnessSet.emit(int(value))
+
+    def _goto_position(self, value):
+        value = max(self._pos_min, min(self._pos_max, int(value)))
+        self._pos_slider.blockSignals(True)
+        self._pos_slider.setValue(value)
+        self._pos_slider.blockSignals(False)
+        self._pos_lbl.setText("开合 %d%%" % value)
+        self.positionSet.emit(value)
+
+    def _toggle_power(self):
+        self._on_state = not bool(getattr(self, "_on_state", False))
+        self._power_btn.setText("关闭设备" if self._on_state else "打开设备")
+        self._power_btn.setStyleSheet(
+            "QPushButton{background:%s;color:#FFFFFF;border:none;border-radius:8px;"
+            "font-size:12px;font-weight:600;}"
+            "QPushButton:disabled{background:#AEB8C8;color:#FFFFFF;}"
+            % ("#E8590C" if self._on_state else "#2F6BFF"))
+        self.powerSet.emit(self._on_state)
+
+    def _step_temp(self, delta):
+        try:
+            _cur = float(getattr(self, "_temp_state", 24.0))
+            _step = float(getattr(self, "_temp_step", 0.5) or 0.5)
+            _d = float(delta)
+            if abs(abs(_d) - 1.0) < 1e-9:
+                _target = _cur + (1.0 if _d > 0 else -1.0) * _step
+            else:
+                _target = _cur + _d
+            if _step > 0:
+                _target = math.floor(_target / _step + 0.5) * _step
+            self._temp_state = max(self._temp_min,
+                                   min(self._temp_max, _target))
+        except Exception:
+            self._temp_state = 24.0
+        self._temp_lbl.setText("%.1f°C" % self._temp_state)
+        self.tempSet.emit(self._temp_state)
+
+    def _row(self, label, value):
+        c = _palette()
+        row = QWidget(self._card); row.setStyleSheet("background:transparent;")
+        h = QHBoxLayout(row); h.setContentsMargins(0, 0, 0, 0); h.setSpacing(8)
+        a = QLabel(label, row); a.setStyleSheet(f"background:transparent;color:{c['sub'].name()};font-size:11.5px;")
+        b = QLabel(value, row); b.setStyleSheet(f"background:transparent;color:{c['text'].name()};font-size:12.5px;font-weight:600;")
+        b.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        h.addWidget(a, 1); h.addWidget(b, 0)
+        self._rows.addWidget(row)
+
+
+class DesktopWidget(QWidget):
+    itemClicked = Signal(str, str, str, bool)   # kind, key, name, target_on
+    itemPosition = Signal(str, str, int)        # 窗帘等位置控制
+    itemCommand = Signal(str, str, str, object) # 二级菜单里的亮度/温度/开关
+    itemOpen = Signal(str, str, str)            # 打开设备控制面板
+    manageRequested = Signal()
+    hideRequested = Signal()
+    exitRequested = Signal()
+    moved = Signal(int, int)
+
+    TILE_W = 168
+    BAR_H = 84
+    ORB = 54
+    PAGE = 5
+
+    def __init__(self, items=None, parent=None):
+        super().__init__(None)
+        self.setWindowFlags(Qt.WindowType.FramelessWindowHint
+                            | Qt.WindowType.WindowStaysOnTopHint
+                            | Qt.WindowType.Tool)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setMouseTracking(True)
+        self._items = []
+        self._hover = -1
+        self._expand = 1.0
+        self._normal_opacity = 1.0
+        self._vertical = False
+        self._autohide = True
+        self._hover_expand = True
+        self._click_expand = False
+        self._collapsed = True
+        self._anchor_pos = None
+        self._expanding = False
+        self._expand_dx = 0
+        self._expand_dy = 0
+        self._hover_entered = False
+        self._hover_was_inside = False
+        self._hover_ready = False
+        self._drag_from = None
+        self._press_pos = None
+        self._locked = False
+        self._drag_cancelled = False
+        self._anim = None
+        self._details_closed_key = ""
+        self._details_closed_ts = 0.0
+        self._system_moving = False
+        self._move_save_timer = QTimer(self)
+        self._move_save_timer.setSingleShot(True)
+        self._move_save_timer.setInterval(220)
+        self._move_save_timer.timeout.connect(self._finish_system_move)
+        self._collapse_timer = QTimer(self)
+        self._collapse_timer.setSingleShot(True)
+        self._collapse_timer.setInterval(120)
+        self._collapse_timer.timeout.connect(self._maybe_collapse)
+        self._topmost_timer = QTimer(self)
+        self._topmost_timer.setInterval(2200)
+        self._topmost_timer.timeout.connect(self._keep_topmost)
+        self._hover_timer = QTimer(self)
+        self._hover_timer.setSingleShot(True)
+        self._hover_timer.setInterval(160)
+        self._hover_timer.timeout.connect(self._hover_expand_now)
+        self._details = None
+        self._details_open = False
+        self._page = 0
+        self._page_offset = 0.0
+        self._page_anim = None
+        self.setToolTip("滚轮翻页 · 拖动移动 · 点正文打开控制面板")
+        self.set_items(items or [])
+
+    # ---------- 数据 ----------
+    def set_items(self, items):
+        self._items = list(items or [])
+        pages = max(1, (len(self._items) + self.PAGE - 1) // self.PAGE)
+        self._page = min(getattr(self, "_page", 0), pages - 1)
+        self._page_offset = 0.0
+        self._resize_to_items()
+        self.update()
+        if (self._details is not None and self._details.isVisible()
+                and not getattr(self._details, "_fading_out", False)):
+            key = str((self._details._item or {}).get("key") or "")
+            cur = next((x for x in self._items if str(x.get("key")) == key), None)
+            if cur is not None:
+                self._details.set_item(cur)
+            else:
+                self._details.close()
+
+    def _show_details(self, it, pos=None):
+        import time as _time
+        _new_key = str(it.get("key") or "")
+        if (_new_key and _new_key == getattr(self, "_details_closed_key", "")
+                and _time.monotonic() - getattr(self, "_details_closed_ts", 0.0) < 0.45):
+            return
+        if self._details is not None and self._details.isVisible():
+            _old_key = str((getattr(self._details, "_item", None) or {}).get("key") or "")
+            self._details.close()
+            self._details._fading_out = False
+            self._details_closed_key = _new_key
+            self._details_closed_ts = _time.monotonic()
+            if _old_key and _old_key == _new_key:
+                return
+        if self._details is None:
+            self._details = WidgetDetails()
+            try:
+                self._details.positionSet.connect(self._pos_from_details)
+                self._details.powerSet.connect(
+                    lambda v: self._emit_command("on", bool(v)))
+                self._details.brightnessSet.connect(
+                    lambda v: self._emit_command("brightness", int(v)))
+                self._details.tempSet.connect(
+                    lambda v: self._emit_command("temp", float(v)))
+                self._details.finished.connect(lambda *_: self._details_closed())
+            except Exception:
+                pass
+        self._details_open = True
+        self._details.set_item(it, pos)
+
+    def _emit_command(self, prop, value):
+        it = dict(getattr(self._details, "_item", None) or {})
+        self.itemCommand.emit(str(it.get("kind") or "device"),
+                              str(it.get("key") or ""), str(prop), value)
+
+    def _pos_from_details(self, value):
+        it = dict(getattr(self._details, "_item", None) or {})
+        self.itemPosition.emit(str(it.get("kind") or "device"),
+                               str(it.get("key") or ""), int(value))
+
+    def _slot_count(self):
+        return max(1, min(self.PAGE, len(self._items)))
+
+    def set_locked(self, on):
+        self._locked = bool(on)
+        self.update()
+
+    def set_layout_opts(self, vertical=False, autohide=True,
+                        hover_expand=True, click_expand=True):
+        self._vertical = bool(vertical)
+        self._autohide = bool(autohide)
+        self._hover_expand = bool(hover_expand)
+        self._click_expand = bool(click_expand)
+        # 两种展开方式互斥，旧配置两个都为 True 时以悬停为准
+        if self._hover_expand and self._click_expand:
+            self._click_expand = False
+        self._resize_to_items()
+        self.update()
+
+    @property
+    def _page_count(self):
+        return max(1, (len(self._items) + self.PAGE - 1) // self.PAGE)
+
+    def _page_items(self):
+        p = max(0, min(self._page, self._page_count - 1))
+        return self._items[p * self.PAGE:(p + 1) * self.PAGE]
+
+    def _get_page_offset(self):
+        return float(getattr(self, "_page_offset", 0.0))
+
+    def _set_page_offset(self, v):
+        self._page_offset = float(v)
+        self.update()
+
+    pageOffset = Property(float, _get_page_offset, _set_page_offset)
+
+    def _switch_page(self, delta):
+        new = max(0, min(self._page + int(delta), self._page_count - 1))
+        if new == self._page:
+            return
+        old = self._page
+        self._page = new
+        start = self.width() if new > old else -self.width()
+        self._page_offset = start
+        a = QVariantAnimation(self)
+        a.setDuration(190)
+        a.setStartValue(float(start)); a.setEndValue(0.0)
+        a.setEasingCurve(QEasingCurve.Type.OutCubic)
+        a.valueChanged.connect(lambda v: self._set_page_offset(v))
+        a.start()
+        self._page_anim = a
+        self.update()
+
+    def wheelEvent(self, e):
+        if self._page_count > 1:
+            self._switch_page(-1 if e.angleDelta().y() > 0 else 1)
+            e.accept(); return
+        super().wheelEvent(e)
+
+    def _resize_to_items(self):
+        n = self._slot_count()
+        if self._collapsed:
+            self.resize(self.ORB, self.ORB)
+            return
+        if self._vertical:
+            self.resize(176, 12 + n * 58)
+        else:
+            self.resize(12 + n * self.TILE_W + (n - 1) * 8, self.BAR_H)
+
+    # ---------- 几何 ----------
+    def tile_rects(self):
+        rects = []
+        n = max(1, min(len(self._page_items()), self.PAGE))
+        if self._vertical:
+            x, y = 8, 8
+            for i in range(n):
+                rects.append(QRectF(x, y + i * 58, self.width() - 16, 52))
+        else:
+            x, y = 8, 10
+            for i in range(n):
+                rects.append(QRectF(x + i * (self.TILE_W + 8), y, self.TILE_W,
+                                    self.BAR_H - 28))
+        return rects
+
+    def _idx_at(self, pos):
+        for i, r in enumerate(self.tile_rects()):
+            if r.contains(pos):
+                return i
+        return -1
+
+    # ---------- 收起/展开 ----------
+    def showEvent(self, e):
+        super().showEvent(e)
+        # 启动后的默认小球：先别让“窗口刚好出现在鼠标下”把它立刻撑开
+        self._hover_ready = False
+        self._hover_entered = False
+        try:
+            self._hover_was_inside = bool(
+                self.underMouse()
+                or self.frameGeometry().contains(QCursor.pos()))
+        except Exception:
+            self._hover_was_inside = False
+        QTimer.singleShot(700, self._arm_hover)
+        self._topmost_timer.start()
+        QTimer.singleShot(0, lambda: _win32_topmost(self))
+
+    def _keep_topmost(self):
+        _win32_topmost(self)
+        try:
+            if self._details is not None and self._details.isVisible():
+                _win32_topmost(self._details)
+        except Exception:
+            pass
+
+    def set_base_opacity(self, value):
+        try:
+            self._normal_opacity = max(0.0, min(1.0, float(value)))
+        except Exception:
+            self._normal_opacity = 1.0
+        try:
+            self.setWindowOpacity(self._normal_opacity)
+        except Exception:
+            pass
+
+    def show_faded(self):
+        try:
+            self._fade_in_anim.stop()
+        except Exception:
+            pass
+        try:
+            target = float(self.windowOpacity())
+        except Exception:
+            target = 1.0
+        if target <= 0.01:
+            target = float(getattr(self, "_normal_opacity", 1.0) or 1.0)
+        if target <= 0.01:
+            target = 1.0
+        try:
+            self._fade_out_anim.stop()
+        except Exception:
+            pass
+        try:
+            self.setWindowOpacity(0.0)
+        except Exception:
+            pass
+        self.show()
+        self.raise_()
+        _win32_topmost(self)
+        try:
+            self._topmost_timer.start()
+        except Exception:
+            pass
+        try:
+            a = QPropertyAnimation(self, b"windowOpacity", self)
+            a.setDuration(180)
+            a.setStartValue(0.0)
+            a.setEndValue(target)
+            a.setEasingCurve(QEasingCurve.Type.OutCubic)
+            a.finished.connect(lambda: self.setWindowOpacity(target))
+            self._fade_in_anim = a
+            a.start()
+        except Exception:
+            try:
+                self.setWindowOpacity(1.0)
+            except Exception:
+                pass
+
+    def hide_faded(self):
+        """全屏守卫用：先淡出再 hide，不要瞬间消失。"""
+        try:
+            self._topmost_timer.stop()
+            self._hover_timer.stop()
+            self._collapse_timer.stop()
+        except Exception:
+            pass
+        try:
+            self._fade_in_anim.stop()
+        except Exception:
+            pass
+        try:
+            self._fade_out_anim.stop()
+        except Exception:
+            pass
+        try:
+            _cur = float(self.windowOpacity())
+        except Exception:
+            _cur = 1.0
+        if _cur <= 0.01:
+            self.hide()
+            return
+        try:
+            a = QPropertyAnimation(self, b"windowOpacity", self)
+            a.setDuration(140)
+            a.setStartValue(_cur)
+            a.setEndValue(0.0)
+            a.setEasingCurve(QEasingCurve.Type.OutCubic)
+            a.finished.connect(self.hide)
+            self._fade_out_anim = a
+            a.start()
+        except Exception:
+            try:
+                self.setWindowOpacity(1.0)
+            except Exception:
+                pass
+            self.hide()
+
+    def _arm_hover(self):
+        self._hover_ready = True
+        if (getattr(self, "_hover_expand", True)
+                and getattr(self, "_hover_entered", False) and self._collapsed
+                and self._cursor_inside() and not self._popup_open()):
+            self._hover_entered = False
+            self._hover_expand_now()
+
+    def _hover_expand_now(self):
+        if (getattr(self, "_hover_expand", True) and self._collapsed
+                and self._cursor_inside() and not self._popup_open()):
+            self._expand_to(False)
+
+    def enterEvent(self, e):
+        self._collapse_timer.stop()
+        if not getattr(self, "_hover_ready", True):
+            if not getattr(self, "_hover_was_inside", False):
+                self._hover_entered = True
+            super().enterEvent(e)
+            return
+        if self._collapsed and getattr(self, "_hover_expand", True):
+            # 延迟展开：点击可以取消，避免点击落到刚展开的设备卡上
+            self._hover_timer.start()
+        super().enterEvent(e)
+
+    def hideEvent(self, e):
+        try:
+            self._hover_timer.stop()
+            self._collapse_timer.stop()
+            self._topmost_timer.stop()
+            self._move_save_timer.stop()
+            self._system_moving = False
+            self._hover_entered = False
+        except Exception:
+            pass
+        try:
+            if getattr(self, "_menu", None) is not None:
+                self._menu.close()
+                self._menu = None
+            self._menu_open = False
+        except Exception:
+            pass
+        if self._details is not None:
+            try:
+                self._details.close()
+            except Exception:
+                pass
+        super().hideEvent(e)
+
+    def _popup_open(self):
+        return bool(getattr(self, "_menu_open", False)
+                    or getattr(self, "_details_open", False)
+                    or (getattr(self, "_details", None) is not None
+                        and self._details.isVisible()))
+
+    def leaveEvent(self, e):
+        try:
+            self._hover_timer.stop()
+        except Exception:
+            pass
+        if getattr(self, "_expanding", False) and not self._collapsed:
+            super().leaveEvent(e)
+            return
+        if self._popup_open():
+            super().leaveEvent(e)
+            return
+        if self._autohide and not self._collapsed:
+            self._collapse_timer.start()
+        super().leaveEvent(e)
+
+    def _cursor_inside(self):
+        try:
+            return self.frameGeometry().contains(QCursor.pos())
+        except Exception:
+            return self.underMouse()
+
+    def _maybe_collapse(self):
+        if getattr(self, "_expanding", False):
+            return
+        if self._popup_open():
+            return
+        if self._autohide and not self._cursor_inside():
+            self._expand_to(True)
+
+    def _expand_to(self, collapse):
+        if not collapse and self._collapsed:
+            self._anchor_pos = self.pos()
+        self._collapsed = collapse
+        pn = self._slot_count()
+        target = QSize(self.ORB, self.ORB) if collapse else QSize(
+            12 + pn * self.TILE_W + (pn - 1) * 8, self.BAR_H)
+        if self._vertical and not collapse:
+            target = QSize(176, 12 + max(1, min(len(self._items), 5)) * 58)
+        _old = getattr(self, "_anim", None)
+        if _old is not None:
+            try:
+                _old.stop()
+            except Exception:
+                pass
+        start_rect = self.geometry()
+        _tp = self.pos()
+        try:
+            scr = self.screen().availableGeometry() if self.screen() else None
+        except Exception:
+            scr = None
+        if collapse:
+            self._expanding = False
+            if self._anchor_pos is not None:
+                _tp = QPoint(self._anchor_pos)
+                if scr is not None:
+                    _tp = QPoint(
+                        max(scr.left(), min(_tp.x(),
+                                            scr.right() - target.width() + 1)),
+                        max(scr.top(), min(_tp.y(),
+                                           scr.bottom() - target.height() + 1)))
+        else:
+            self._expanding = True
+            if scr is not None:
+                if _tp.x() + target.width() - 1 > scr.right():
+                    _tp.setX(max(scr.left(),
+                                 scr.right() - target.width() + 1))
+                if _tp.y() + target.height() - 1 > scr.bottom():
+                    _tp.setY(max(scr.top(),
+                                 scr.bottom() - target.height() + 1))
+            if self._anchor_pos is not None:
+                self._expand_dx = _tp.x() - self._anchor_pos.x()
+                self._expand_dy = _tp.y() - self._anchor_pos.y()
+        target_rect = QRect(_tp, target)
+        a = QPropertyAnimation(self, b"geometry", self)
+        a.setDuration(220)
+        a.setStartValue(start_rect)
+        a.setEndValue(target_rect)
+        a.setEasingCurve(QEasingCurve.Type.OutCubic)
+        if collapse:
+            a.finished.connect(self._finish_collapse)
+        else:
+            a.finished.connect(self._finish_expand)
+        self._anim = a
+        a.start()
+
+    def _sync_anchor_from_geometry(self):
+        if self._anchor_pos is None:
+            return
+        self._anchor_pos = QPoint(self.x() - self._expand_dx,
+                                  self.y() - self._expand_dy)
+        self.moved.emit(self._anchor_pos.x(), self._anchor_pos.y())
+
+    def _finish_collapse(self):
+        self._expanding = False
+        self.update()
+        self.moved.emit(self.x(), self.y())
+
+    def _finish_expand(self):
+        self._expanding = False
+        self.update()
+        if self._autohide and not self._collapsed and not self._cursor_inside():
+            self._collapse_timer.start()
+
+    # ---------- 交互 ----------
+    def moveEvent(self, e):
+        super().moveEvent(e)
+        if getattr(self, "_system_moving", False):
+            try:
+                self._anchor_pos = self.pos()
+                self._move_save_timer.start()
+            except Exception:
+                pass
+
+    def _clamp_to_screen(self):
+        try:
+            _scr = self.screen() or QApplication.primaryScreen()
+            av = _scr.availableGeometry()
+            nx = max(av.left(), min(self.x(), av.right() - self.width() + 1))
+            ny = max(av.top(), min(self.y(), av.bottom() - self.height() + 1))
+            if (nx, ny) != (self.x(), self.y()):
+                self.move(nx, ny)
+            self._anchor_pos = self.pos()
+        except Exception:
+            pass
+
+    def _finish_system_move(self):
+        if not getattr(self, "_system_moving", False):
+            return
+        # 系统拖动期间用户可能停顿但仍按住；物理按键还按着就续期，别提前解状态
+        try:
+            if sys.platform == "win32":
+                import ctypes
+                if ctypes.windll.user32.GetAsyncKeyState(0x01) & 0x8000:
+                    self._move_save_timer.start(250)
+                    return
+        except Exception:
+            pass
+        self._system_moving = False
+        self._was_system_drag = True
+        self._press_pos = None
+        self._drag_from = None
+        self._clamp_to_screen()
+        self._anchor_pos = self.pos()
+        try:
+            self.moved.emit(self.x(), self.y())
+        except Exception:
+            pass
+        try:
+            if self.isVisible():
+                self._topmost_timer.start()
+        except Exception:
+            pass
+
+    def mousePressEvent(self, e):
+        try:
+            self._hover_timer.stop()
+        except Exception:
+            pass
+        if e.button() != Qt.MouseButton.LeftButton:
+            self._press_pos = None
+            self._drag_from = None
+            super().mousePressEvent(e)
+            return
+        self._press_pos = e.globalPosition().toPoint()
+        self._was_system_drag = False
+        self._drag_cancelled = False
+        if getattr(self, "_locked", False):
+            self._drag_from = None
+        else:
+            self._drag_from = (e.globalPosition().toPoint()
+                               - self.frameGeometry().topLeft())
+        super().mousePressEvent(e)
+
+    def mouseMoveEvent(self, e):
+        if not getattr(self, "_hover_ready", True) and not (
+                e.buttons() & Qt.MouseButton.LeftButton):
+            self._hover_ready = True
+            if self._collapsed and getattr(self, "_hover_expand", True):
+                self._expand_to(False)
+        if (getattr(self, "_locked", False)
+                and self._press_pos is not None
+                and (e.buttons() & Qt.MouseButton.LeftButton)
+                and (e.globalPosition().toPoint() - self._press_pos
+                     ).manhattanLength() > 4):
+            # 锁定状态下拖动 = 取消这次点击，避免拖完误触发开关
+            self._drag_cancelled = True
+        if (self._collapsed and not getattr(self, "_system_moving", False)
+                and self._drag_from is not None
+                and self._press_pos is not None
+                and (e.buttons() & Qt.MouseButton.LeftButton)
+                and (e.globalPosition().toPoint() - self._press_pos
+                     ).manhattanLength() > 4):
+            try:
+                _wh = self.windowHandle()
+                if _wh is not None and _wh.startSystemMove():
+                    self._system_moving = True
+                    self._drag_from = None
+                    # 系统拖动不保证持续发 moveEvent；先挂一个兜底，避免状态卡死
+                    self._move_save_timer.start(600)
+                    try:
+                        self._topmost_timer.stop()
+                    except Exception:
+                        pass
+                    super().mouseMoveEvent(e)
+                    return
+            except Exception:
+                pass
+        if self._drag_from is not None and (e.buttons() & Qt.MouseButton.LeftButton):
+            gp = e.globalPosition().toPoint()
+            if (gp - self._press_pos).manhattanLength() > 4:
+                self.move(gp - self._drag_from)
+            super().mouseMoveEvent(e)
+            return
+        i = self._idx_at(e.position())
+        if i != self._hover:
+            self._hover = i
+            self.setCursor(Qt.CursorShape.PointingHandCursor if i >= 0
+                           else (Qt.CursorShape.ArrowCursor
+                                 if getattr(self, "_locked", False)
+                                 else Qt.CursorShape.SizeAllCursor))
+            self.update()
+        super().mouseMoveEvent(e)
+
+    def mouseReleaseEvent(self, e):
+        if e.button() != Qt.MouseButton.LeftButton:
+            # 右键只走 contextMenuEvent，绝不能把右键当成“点击开关”
+            self._press_pos = None
+            self._drag_from = None
+            super().mouseReleaseEvent(e)
+            return
+        if getattr(self, "_system_moving", False):
+            self._finish_system_move()
+            self._press_pos = None
+            self._drag_from = None
+            super().mouseReleaseEvent(e)
+            return
+        if getattr(self, "_was_system_drag", False):
+            # 系统拖动已结束，迟到的 release 不能当成点击展开
+            self._was_system_drag = False
+            self._press_pos = None
+            self._drag_from = None
+            super().mouseReleaseEvent(e)
+            return
+        if getattr(self, "_drag_cancelled", False):
+            self._drag_cancelled = False
+            self._press_pos = None
+            self._drag_from = None
+            super().mouseReleaseEvent(e)
+            return
+        moved = False
+        if self._press_pos is not None:
+            moved = (e.globalPosition().toPoint()
+                     - self._press_pos).manhattanLength() > 6
+        i = self._idx_at(e.position())
+        self._drag_from = None
+        self._press_pos = None
+        if self._collapsed:
+            if moved:
+                # 拖小球也必须保存位置，否则默认小球永远记不住上次位置
+                self._clamp_to_screen()
+                self.moved.emit(self.x(), self.y())
+            elif getattr(self, "_click_expand", True):
+                self._expand_to(False)
+            super().mouseReleaseEvent(e)
+            return
+        # 点底部页码区域也能翻页，不必只靠滚轮
+        if (not moved and self._page_count > 1
+                and e.position().y() >= self.BAR_H - 22):
+            self._switch_page(1)
+            super().mouseReleaseEvent(e)
+            return
+        if not moved and 0 <= i < len(self._page_items()):
+            it = self._page_items()[i]
+            try:
+                _online = _S.as_bool(it.get("online", True))
+            except Exception:
+                _online = True
+            if not _online:
+                self._show_details(it, e.globalPosition().toPoint())
+                super().mouseReleaseEvent(e)
+                return
+            control = str(it.get("control") or "power")
+            if control in ("none", "position", "power"):
+                # 只读设备弹属性；窗帘/开合设备弹自带滑杆，不再跳主窗
+                self._show_details(it, e.globalPosition().toPoint())
+            else:
+                tr = self.tile_rects()[i]
+                # 只有最右侧开关药丸区域才切换；点名字/正文打开控制面板
+                in_pill = e.position().x() >= tr.right() - 42
+                if (in_pill and control == "power"
+                        and not bool((it.get("caps") or {}).get("has_power", True))):
+                    self._show_details(it, e.globalPosition().toPoint())
+                    super().mouseReleaseEvent(e)
+                    return
+                # 场景只有右侧「执」按钮执行；点名字/正文不直接跑场景，
+                # 避免误触一次性控制多台设备。
+                if in_pill:
+                    self.itemClicked.emit(str(it.get("kind") or "device"),
+                                          str(it.get("key") or ""),
+                                          str(it.get("name") or ""),
+                                          not _S.as_bool(it.get("on")))
+                else:
+                    self.itemOpen.emit(str(it.get("kind") or "device"),
+                                       str(it.get("key") or ""),
+                                       str(it.get("name") or ""))
+        elif moved:
+            self._clamp_to_screen()
+            self._sync_anchor_from_geometry()
+            if self._autohide and not self._collapsed:
+                QTimer.singleShot(120, self._maybe_collapse)
+        super().mouseReleaseEvent(e)
+
+    def contextMenuEvent(self, e):
+        m = _AutoHideMenu(self)
+        self._menu = m
+        self._menu_open = True
+        self._collapse_timer.stop()
+        m.aboutToHide.connect(self._menu_closed)
+        idx = self._idx_at(self.mapFromGlobal(e.globalPos()))
+        if 0 <= idx < len(self._page_items()):
+            m.addAction("查看属性…", lambda: self._show_details(
+                self._page_items()[idx], e.globalPos()))
+            m.addSeparator()
+        m.addAction("管理挂件…", self.manageRequested.emit)
+        m.addAction("收起" if not self._collapsed else "展开",
+                    lambda: self._expand_to(not self._collapsed))
+        m.addSeparator()
+        m.addAction("隐藏挂件", self.hideRequested.emit)
+        m.addAction("退出嘉米智控", self.exitRequested.emit)
+        m.exec(e.globalPos())
+        self._menu = None
+
+    def _menu_closed(self):
+        self._menu_open = False
+        if not self.isVisible():
+            return
+        if self._details_open:
+            return
+        if self._autohide and not self._cursor_inside():
+            self._collapse_timer.start()
+
+    def _details_closed(self):
+        self._details_open = False
+        if not self.isVisible():
+            return
+        if self._autohide and not self._cursor_inside():
+            self._collapse_timer.start()
+
+    # ---------- 绘制 ----------
+    def paintEvent(self, e):
+        c = _palette()
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        r = QRectF(0, 0, self.width(), self.height())
+        path = QPainterPath()
+        path.addRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5),
+                            self.ORB / 2 if self._collapsed else 20,
+                            self.ORB / 2 if self._collapsed else 20)
+        g = QLinearGradient(r.topLeft(), r.bottomRight())
+        g.setColorAt(0, c["bg1"]); g.setColorAt(1, c["bg2"])
+        p.fillPath(path, g)
+        p.setPen(QPen(c["stroke"], 1))
+        p.drawPath(path)
+
+        if self._collapsed:
+            p.setPen(c["text"])
+            p.setFont(_font(15, QFont.Weight.DemiBold))
+            p.drawText(r, Qt.AlignmentFlag.AlignCenter, str(len(self._items)))
+            p.end()
+            return
+
+        page_items = self._page_items()
+        for i, tr in enumerate(self.tile_rects()):
+            if i >= len(page_items):
+                break
+            it = page_items[i]
+            tr = tr.translated(self._page_offset, 0)
+            hot = i == self._hover
+            chip = QColor(c["chip"])
+            if hot:
+                chip = QColor(c["accent"])
+                chip.setAlpha(34)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(chip)
+            p.drawRoundedRect(tr, 14, 14)
+
+            kind = str(it.get("kind") or "device")
+            on = _S.as_bool(it.get("on"))
+            try:
+                _online = _S.as_bool(it.get("online", True))
+            except Exception:
+                _online = True
+            badge = str(it.get("badge") or ("场" if kind == "scene" else "设"))
+            br = QRectF(tr.left() + 11, tr.top() + (tr.height() - 30) / 2, 30, 30)
+            bgc = QColor(c["accent"] if kind == "scene" else c["good"])
+            bgc.setAlpha(48 if on or kind == "scene" else 30)
+            p.setBrush(bgc)
+            p.drawRoundedRect(br, 10, 10)
+            p.setPen(c["text"] if on or kind == "scene" else c["sub"])
+            p.setFont(_font(12.5, QFont.Weight.DemiBold))
+            p.drawText(br, Qt.AlignmentFlag.AlignCenter, badge[:1])
+
+            name = str(it.get("name") or "设备")
+            avail = int(tr.width() - 92)
+            fm = QFontMetrics(_font(12.5, QFont.Weight.Medium))
+            nm = fm.elidedText(name, Qt.TextElideMode.ElideRight, avail)
+            p.setPen(c["text"])
+            p.setFont(_font(12.5, QFont.Weight.Medium))
+            p.drawText(QRectF(tr.left() + 47, tr.top() + 12, avail, 17),
+                       int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), nm)
+            sub = str(it.get("sub") or ("待执行" if kind == "scene" else
+                                        ("已开启" if on else "已关闭")))
+            if not _online:
+                sub = "设备离线"
+            fm_sub = QFontMetrics(_font(10.5))
+            sub = fm_sub.elidedText(sub, Qt.TextElideMode.ElideRight, max(20, avail))
+            p.setPen(c["sub"])
+            p.setFont(_font(10.5))
+            p.drawText(QRectF(tr.left() + 47, tr.top() + 32, avail, 15),
+                       int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), sub)
+
+            control = str(it.get("control") or "power")
+            if not _online:
+                p.setPen(QPen(c["muted"]))
+                p.setFont(_font(8.5))
+                p.drawText(QRectF(tr.right() - 38, tr.top(),
+                                  32, tr.height()),
+                           Qt.AlignmentFlag.AlignCenter, "离线")
+            elif control != "none" or kind == "scene":
+                _no_pwr = (control == "power"
+                           and not bool((it.get("caps") or {}).get("has_power", True)))
+                pill = QRectF(tr.right() - 34, tr.top() + (tr.height() - 16) / 2, 26, 16)
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(QColor(c["accent"]
+                                  if (control == "position" or _no_pwr) else
+                                  (c["good"] if on else c["muted"])))
+                p.drawRoundedRect(pill, 8, 8)
+                p.setPen(QColor("#FFFFFF"))
+                p.setFont(_font(9.5, QFont.Weight.DemiBold))
+                p.drawText(pill, Qt.AlignmentFlag.AlignCenter,
+                           "控" if (control == "position" or _no_pwr) else
+                           ("开" if on else ("执" if kind == "scene" else "关")))
+            else:
+                p.setPen(c["muted"])
+                p.setFont(_font(13, QFont.Weight.DemiBold))
+                p.drawText(QRectF(tr.right() - 30, tr.top(), 20, tr.height()),
+                           Qt.AlignmentFlag.AlignCenter, "›")
+        if self._page_count > 1:
+            p.setPen(c["muted"])
+            p.setFont(_font(9))
+            p.drawText(QRectF(0, self.height() - 18, self.width(), 12),
+                       Qt.AlignmentFlag.AlignCenter,
+                       "%d / %d  ·  滚轮/点这里翻页" % (self._page + 1, self._page_count))
+        p.end()
+
+
+class _ManagerCheck(QCheckBox):
+    """可见的方形勾选框；QSS 默认指示器在部分 Windows 主题下会消失。"""
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFixedSize(22, 22)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setText("")
+
+    def paintEvent(self, e):
+        c = _palette()
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        r = QRectF(2.5, 2.5, 17, 17)
+        _border = QColor("#7B8494") if isDarkTheme() else QColor("#C9D0DB")
+        _fill = QColor("#2B3039") if isDarkTheme() else QColor("#FFFFFF")
+        p.setPen(QPen(_border, 1.4))
+        p.setBrush(_fill)
+        if self.isChecked():
+            p.setBrush(QColor(c["accent"]))
+            p.setPen(QPen(QColor(c["accent"]), 1.2))
+        p.drawRoundedRect(r, 5, 5)
+        if self.isChecked():
+            path = QPainterPath()
+            path.moveTo(6.5, 11)
+            path.lineTo(9.4, 14)
+            path.lineTo(15.5, 7.2)
+            p.setPen(QPen(QColor("#FFFFFF"), 2.0, Qt.PenStyle.SolidLine,
+                         Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawPath(path)
+        p.end()
+
+
+class WidgetManager(QDialog):
+    """管理挂件：设备 / 场景 / 外观，三页都支持搜索"""
+
+    floatAdd = Signal(str)
+    floatClear = Signal()
+
+    def __init__(self, devices, scenes, selected_devices, selected_scenes,
+                 rooms=None, opts=None, parent=None):
+        super().__init__(parent)
+        c = _palette()
+        self.setWindowTitle("管理桌面挂件")
+        self.resize(920, 680)
+        try:
+            _av = QApplication.primaryScreen().availableGeometry()
+            self.resize(min(920, max(680, _av.width() - 40)),
+                        min(680, max(560, _av.height() - 80)))
+        except Exception:
+            pass
+        self.setStyleSheet(f"QDialog{{background:{'#171A20' if isDarkTheme() else '#FFFFFF'};}}")
+        self._devices = list(devices or [])
+        self._scenes = list(scenes or [])
+        _dev_keys = {str(d.get("key") or d.get("did"))
+                     for d in self._devices
+                     if str(d.get("key") or d.get("did") or "")}
+        _sc_keys = {str(sc.get("key") or sc.get("id"))
+                    for sc in self._scenes
+                    if str(sc.get("key") or sc.get("id") or "")}
+        # 已删除的设备/场景 key 不能再算“已选”，否则列表里看不到却会被继续保存
+        self._selected_devices = {str(k) for k in (selected_devices or [])
+                                  if str(k) in _dev_keys}
+        self._selected_scenes = {str(k) for k in (selected_scenes or [])
+                                 if str(k) in _sc_keys}
+        self._rooms = list(rooms or [])
+        opts = opts or {}
+        self._float_count = int(opts.get("float_count") or 0)
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(24, 20, 24, 18)
+        lay.setSpacing(12)
+        header = QHBoxLayout()
+        left = QVBoxLayout()
+        left.setSpacing(3)
+        title = QLabel("管理桌面挂件", self)
+        title.setStyleSheet(f"background:transparent;color:{c['text'].name()};"
+                            "font-size:24px;font-weight:700;")
+        left.addWidget(title)
+        tip = QLabel("勾选要放上桌面的设备和场景，选一种展开方式，保存后立即生效。", self)
+        tip.setWordWrap(True)
+        tip.setStyleSheet(f"background:transparent;color:{c['sub'].name()};"
+                          "font-size:11.5px;")
+        left.addWidget(tip)
+        self._summary = QLabel("", self)
+        self._summary.setStyleSheet(f"background:transparent;color:{c['muted'].name()};font-size:10.5px;")
+        left.addWidget(self._summary)
+        header.addLayout(left, 1)
+        self._float_btn = PushButton("＋ 悬浮小部件", self)
+        self._float_btn.setFixedHeight(32)
+        self._float_btn.setStyleSheet(
+            f"QPushButton{{background:transparent;border:1px solid {c['accent'].name()};"
+            f"color:{c['accent'].name()};border-radius:9px;padding:0 14px;font-size:12px;}}"
+            f"QPushButton:hover{{background:{c['accent'].name()};color:#FFFFFF;}}")
+        self._float_btn.clicked.connect(self._float_menu)
+        right = QVBoxLayout(); right.setSpacing(4)
+        right.addWidget(self._float_btn, 0, Qt.AlignmentFlag.AlignRight)
+        self._float_status = None
+        header.addLayout(right)
+        lay.addLayout(header)
+        self._refresh_float_status()
+        line = QFrame(self)
+        line.setFixedHeight(1)
+        line.setStyleSheet(f"background:{c['line']};border:none;")
+        lay.addWidget(line)
+
+        self.tabs = QTabWidget(self)
+        self.tabs.setStyleSheet("QTabWidget::pane{border:none;}")
+        self.tabs.tabBar().hide()
+
+        self._build_device_tab()
+        self._build_scene_tab()
+        self._build_style_tab(opts)
+
+        body = QHBoxLayout()
+        body.setSpacing(16)
+        body.addWidget(self._build_nav())
+        body.addWidget(self.tabs, 1)
+        lay.addLayout(body, 1)
+        self._update_selected()
+        try:
+            self._summary.setText("可控制 %d 台 · 只显示 %d 台" % (
+                len(getattr(self, "_ctrl_devices", [])),
+                len(getattr(self, "_disp_devices", []))))
+        except Exception:
+            pass
+
+        footer = QFrame(self)
+        footer.setObjectName("wmFooter")
+        footer.setStyleSheet(
+            f"QFrame#wmFooter{{border-top:1px solid {c['line']};"
+            "background:transparent;}")
+        row = QHBoxLayout(footer)
+        row.setContentsMargins(0, 12, 0, 0)
+        row.setSpacing(10)
+        self._selected_lbl = QLabel("已选 0 项", footer)
+        self._selected_lbl.setStyleSheet(
+            f"background:transparent;color:{c['sub'].name()};font-size:12px;")
+        row.addWidget(self._selected_lbl)
+        clear = PushButton("清空选择", footer)
+        clear.setToolTip("取消所有已选设备与场景（不会立即保存）")
+        clear.setCursor(Qt.CursorShape.PointingHandCursor)
+        clear.setStyleSheet(
+            f"QPushButton{{background:transparent;border:none;color:{c['sub'].name()};"
+            "font-size:12px;padding:0 6px;}"
+            f"QPushButton:hover{{color:{c['text'].name()};}}"
+            f"QPushButton:disabled{{color:{c['muted'].name()};}}")
+        self._clear_btn = clear
+        clear.clicked.connect(self._clear_selected)
+        clear.setEnabled(False)
+        row.addWidget(clear)
+        row.addStretch(1)
+        cancel = PushButton("取消", footer)
+        cancel.setCursor(Qt.CursorShape.PointingHandCursor)
+        cancel.setMinimumSize(88, 40)
+        row.addWidget(cancel)
+        cancel.clicked.connect(self.reject)
+        save = PrimaryPushButton("保存并应用", footer)
+        save.setCursor(Qt.CursorShape.PointingHandCursor)
+        save.setMinimumSize(140, 40)
+        save.setStyleSheet(
+            f"QPushButton{{background:{c['accent'].name()};color:#FFFFFF;"
+            "border:none;border-radius:10px;padding:0 26px;"
+            "font-size:13px;font-weight:600;}"
+            f"QPushButton:hover{{background:{QColor(c['accent']).lighter(112).name()};}}"
+            f"QPushButton:pressed{{background:{QColor(c['accent']).darker(108).name()};}}")
+        save.clicked.connect(self.accept)
+        # 搜索框里按 Enter 不应该误保存挂件
+        save.setAutoDefault(False)
+        save.setDefault(False)
+        row.addWidget(save)
+        lay.addWidget(footer)
+        # footer 的“已选 N 个”在 __init__ 前面才创建；
+        # 这里必须重算一次，否则带已选设备打开时会错误显示“已选 0 个”。
+        self._update_selected()
+        try:
+            import api as _A
+            _sc_on = bool(_A.load_cfg().get("shortcuts_enabled", True))
+        except Exception:
+            _sc_on = True
+        if _sc_on:
+            QShortcut("Ctrl+F", self, activated=self._focus_search)
+            QShortcut("Ctrl+S", self, activated=self.accept)
+        # Esc 始终保留，属于对话框基本可退出能力
+        QShortcut("Esc", self, activated=self.reject)
+        QTimer.singleShot(60, self._focus_search)
+
+    def _build_nav(self):
+        c = _palette()
+        wrap = QFrame(self)
+        wrap.setObjectName("wmNav")
+        wrap.setFixedWidth(160)
+        wrap.setStyleSheet(
+            f"QFrame#wmNav{{background:{c['tile']};border:1px solid {c['line']};"
+            "border-radius:14px;}"
+            f"QPushButton{{background:transparent;border:none;border-radius:8px;"
+            f"color:{c['sub'].name()};font-size:12.5px;text-align:left;"
+            "padding:10px 12px;}"
+            f"QPushButton:hover{{background:rgba(47,107,255,12);"
+            f"color:{c['text'].name()};}}"
+            f"QPushButton:checked{{background:rgba(47,107,255,28);"
+            f"color:{c['accent'].name()};font-weight:600;}}")
+        v = QVBoxLayout(wrap)
+        v.setContentsMargins(10, 14, 10, 12)
+        v.setSpacing(4)
+        cap = QLabel("显示内容", wrap)
+        cap.setStyleSheet(f"background:transparent;color:{c['muted'].name()};"
+                          "font-size:10px;font-weight:600;padding-left:4px;")
+        v.addWidget(cap)
+        labels = [
+            ("可控设备", len(getattr(self, "_ctrl_devices", []))),
+            ("只读设备", len(getattr(self, "_disp_devices", []))),
+            ("场景", len(self._scenes)),
+            ("外观", 0),
+        ]
+        self._nav_buttons = []
+        self._nav_group = QButtonGroup(wrap)
+        for i, (name, n) in enumerate(labels):
+            btn = QPushButton(
+                ("%s  %d" % (name, n)) if n else name, wrap)
+            btn.setCheckable(True)
+            btn.setAutoExclusive(True)
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.setFixedHeight(38)
+            btn.clicked.connect(
+                lambda _=False, _i=i: self.tabs.setCurrentIndex(_i))
+            self._nav_group.addButton(btn, i)
+            self._nav_buttons.append(btn)
+            v.addWidget(btn)
+        v.addStretch(1)
+        self.tabs.currentChanged.connect(
+            lambda i: self._nav_buttons[i].setChecked(True)
+            if 0 <= i < len(self._nav_buttons) else None)
+        self._nav_buttons[0].setChecked(True)
+        return wrap
+
+    def _focus_search(self):
+        try:
+            idx = self.tabs.currentIndex()
+            prefix = {0: "ctrl", 1: "disp"}.get(idx)
+            if prefix:
+                getattr(self, "_%s_search" % prefix).setFocus()
+            elif idx == 2 and getattr(self, "sc_search", None) is not None:
+                self.sc_search.setFocus()
+        except Exception:
+            pass
+
+    def _check_rows(self, page, items, selected, on_change, cols=2):
+        from PySide6.QtWidgets import QScrollArea, QWidget as _W
+        area = QScrollArea(page)
+        area.setWidgetResizable(True)
+        area.setStyleSheet("QScrollArea{border:none;background:transparent;}")
+        area.viewport().setStyleSheet("background:transparent;")
+        holder = _W(); holder.setStyleSheet("background:transparent;")
+        box = QGridLayout(holder); box.setContentsMargins(0, 0, 0, 0)
+        box.setHorizontalSpacing(8); box.setVerticalSpacing(8)
+        rows = []
+        c = _palette()
+        for _idx, item in enumerate(items):
+            key, name, sub = item[:3]
+            _badge = str(item[3]) if len(item) > 3 and item[3] else (name or "设")[:1]
+            row = QFrame(holder)
+            _line = "#3A404C" if isDarkTheme() else c["line"]
+            row.setObjectName("wmRow")
+            _base_row = (f"QFrame#wmRow{{background:{c['tile']};"
+                         f"border:1px solid {_line};border-radius:9px;}}")
+            _sel_row = (f"QFrame#wmRow{{background:rgba(47,107,255,22);"
+                        f"border:1px solid {c['accent'].name()};"
+                        "border-radius:9px;}")
+            row.setStyleSheet(_base_row)
+            row.setMinimumHeight(58)
+            rl = QHBoxLayout(row); rl.setContentsMargins(10, 8, 10, 8)
+            badge = QLabel(_badge[:1], row)
+            badge.setFixedSize(28, 28)
+            badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            badge.setStyleSheet(
+                f"background:rgba(47,107,255,28);color:{c['accent'].name()};"
+                "border-radius:8px;font-size:11px;font-weight:700;")
+            rl.addWidget(badge)
+            cb = _ManagerCheck(row)
+            cb.setChecked(key in selected)
+            lab = QLabel(name, row)
+            _fm = QFontMetrics(_font(12.5, QFont.Weight.DemiBold))
+            lab.setText(_fm.elidedText(str(name), Qt.TextElideMode.ElideRight, 190))
+            lab.setToolTip(str(name))
+            lab.setStyleSheet(f"background:transparent;color:{c['text'].name()};"
+                              "font-size:12.5px;font-weight:600;")
+            cap = QLabel(sub, row)
+            cap.setStyleSheet(f"background:transparent;color:{c['sub'].name()};"
+                              "font-size:10.5px;")
+            rl.addWidget(cb)
+            mid = QVBoxLayout(); mid.setSpacing(1)
+            mid.addWidget(lab); mid.addWidget(cap)
+            rl.addLayout(mid, 1)
+            # 整行可点：文字区域不拦截鼠标，点击行也能勾选/取消
+            row.setCursor(Qt.CursorShape.PointingHandCursor)
+            for _lb in (lab, cap):
+                _lb.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+            row._cb = cb
+            def _row_release(_e, _cb=cb):
+                if _e.button() == Qt.MouseButton.LeftButton:
+                    _cb.toggle()
+            row.mouseReleaseEvent = _row_release
+            cb.toggled.connect(lambda _=False, k=key: on_change(k))
+            def _paint_row(_on=False, _cb=cb, _row=row,
+                           _a=_base_row, _b=_sel_row):
+                _row.setStyleSheet(_b if _cb.isChecked() else _a)
+            cb.toggled.connect(_paint_row)
+            _paint_row()
+            box.addWidget(row, _idx // cols, _idx % cols)
+            rows.append((key, name + " " + sub, sub, cb, row))
+        for _c in range(cols):
+            box.setColumnStretch(_c, 1)
+        # 把多余高度留给底部空行，设备卡保持 58px，不被拉成整屏高
+        box.setRowStretch((len(items) + cols - 1) // cols, 1)
+        area.setWidget(holder)
+        return area, rows
+
+    def _build_device_tab(self):
+        c = _palette()
+        ctrl = [d for d in self._devices if str(d.get("control") or "power") != "none"]
+        disp = [d for d in self._devices if str(d.get("control") or "power") == "none"]
+        self._ctrl_devices, self._disp_devices = ctrl, disp
+        _cols = 2 if self.width() >= 900 else 1
+        self._build_group_tab("可控设备", ctrl, "ctrl", cols=_cols)
+        self._build_group_tab("只读设备", disp, "disp", cols=_cols)
+
+    def _build_group_tab(self, title, devices, prefix, cols=2):
+        c = _palette()
+        page = QWidget(self)
+        v = QVBoxLayout(page)
+        v.setContentsMargins(0, 10, 0, 0)
+        v.setSpacing(8)
+        row = QHBoxLayout()
+        search = LineEdit(page)
+        search.setPlaceholderText("搜索%s设备…" % title)
+        room = ComboBox(page)
+        room.addItem("全部房间")
+        for r in self._rooms:
+            room.addItem(str(r))
+        row.addWidget(search, 1)
+        row.addWidget(room)
+        v.addLayout(row)
+        _kind = "可控制" if title == "可控设备" else "只能显示"
+        _help = QLabel(
+            "勾选要放上桌面的%s设备；这类设备%s。" % (title, _kind),
+            page)
+        _help.setStyleSheet(f"background:transparent;color:{c['sub'].name()};"
+                            "font-size:10.5px;")
+        v.addWidget(_help)
+        items = [(str(d.get("key") or d.get("did")), str(d.get("name") or "设备"),
+                  str(d.get("room") or d.get("sub") or "未分房间"),
+                  str(d.get("badge") or (d.get("name") or "设")[:1])) for d in devices]
+        area, rows = self._check_rows(page, items, self._selected_devices,
+                                      self._toggle_device, cols=cols)
+        v.addWidget(area, 1)
+        if not items:
+            hint = QLabel("这里还没有%s" % title, page)
+            hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            hint.setStyleSheet(f"background:transparent;color:{c['muted'].name()};font-size:12px;")
+            v.addWidget(hint)
+        def _filter(*_a, rows=rows, search=search, room=room):
+            q = search.text().strip().lower()
+            rr = room.currentText()
+            for key, text, rtext, cb, rw in rows:
+                rw.setVisible((not q or q in text.lower()) and
+                              (rr == "全部房间" or rtext == rr))
+        search.textChanged.connect(_filter)
+        room.currentTextChanged.connect(lambda _t: _filter())
+        setattr(self, "_%s_rows" % prefix, rows)
+        setattr(self, "_%s_search" % prefix, search)
+        self.tabs.addTab(page, "%s  %d" % (title, len(devices)))
+
+    def _toggle_device(self, key):
+        key = str(key)
+        if key in self._selected_devices:
+            self._selected_devices.discard(key)
+        else:
+            self._selected_devices.add(key)
+        self._update_selected()
+
+    def _filter_devices(self, *_):
+        q = self.dev_search.text().strip().lower()
+        room = self.room_box.currentText()
+        for key, text, rr, cb, row in getattr(self, "_dev_rows", []):
+            ok = (not q or q in text.lower()) and (room == "全部房间" or rr == room)
+            row.setVisible(ok)
+
+    def _build_scene_tab(self):
+        page = QWidget(self)
+        v = QVBoxLayout(page)
+        v.setContentsMargins(0, 8, 0, 0)
+        v.setSpacing(8)
+        self.sc_search = LineEdit(page)
+        self.sc_search.setPlaceholderText("搜索场景…")
+        self.sc_search.textChanged.connect(self._filter_scenes)
+        v.addWidget(self.sc_search)
+        _sh = QLabel("勾选要放上桌面的场景；点挂件右侧「执」才会执行。", page)
+        _sh.setStyleSheet(f"background:transparent;color:{_palette()['sub'].name()};"
+                          "font-size:10.5px;")
+        v.addWidget(_sh)
+        items = [(str(s.get("key") or s.get("id")), str(s.get("name") or "场景"),
+                  str(s.get("sub") or ("本地" if s.get("local") else "米家云")),
+                  "场") for s in self._scenes]
+        area, self._sc_rows = self._check_rows(
+            page, items, self._selected_scenes, self._toggle_scene, cols=1)
+        v.addWidget(area, 1)
+        self.tabs.addTab(page, "场景  %d" % len(self._scenes))
+
+    def _toggle_scene(self, key):
+        key = str(key)
+        if key in self._selected_scenes:
+            self._selected_scenes.discard(key)
+        else:
+            self._selected_scenes.add(key)
+        self._update_selected()
+
+    def _filter_scenes(self, *_):
+        q = self.sc_search.text().strip().lower()
+        for key, text, sub, cb, row in getattr(self, "_sc_rows", []):
+            row.setVisible(not q or q in text.lower())
+
+    def _build_style_tab(self, opts):
+        c = _palette()
+        page = QWidget(self)
+        v = QVBoxLayout(page)
+        v.setContentsMargins(0, 14, 0, 0)
+        v.setSpacing(12)
+        _mode = str(opts.get("expand_mode") or "")
+        if _mode not in ("hover", "click"):
+            _mode = ("click" if (opts.get("click_expand")
+                                 and not opts.get("hover_expand", True))
+                     else "hover")
+        _sec = QLabel("小球怎么展开", page)
+        _sec.setStyleSheet(f"background:transparent;color:{c['text'].name()};"
+                           "font-size:13px;font-weight:700;")
+        v.addWidget(_sec)
+        self.hover_radio = RadioButton("鼠标移上去自动展开", page)
+        self.click_radio = RadioButton("单击小球再展开", page)
+        self._mode_group = QButtonGroup(page)
+        self._mode_group.addButton(self.hover_radio)
+        self._mode_group.addButton(self.click_radio)
+        self.hover_radio.setChecked(_mode == "hover")
+        self.click_radio.setChecked(_mode == "click")
+        for _rb in (self.hover_radio, self.click_radio):
+            _rb.setStyleSheet("font-size:12.5px;")
+            v.addWidget(_rb)
+        _eh = QLabel("二选一。右键菜单始终可以手动展开/收起。", page)
+        _eh.setStyleSheet(f"background:transparent;color:{c['sub'].name()};"
+                          "font-size:10.5px;")
+        v.addWidget(_eh)
+        self.hover_radio.toggled.connect(
+            lambda _=False: self._update_selected())
+        self.click_radio.toggled.connect(
+            lambda _=False: self._update_selected())
+        _line = QFrame(page)
+        _line.setFixedHeight(1)
+        _line.setStyleSheet(f"background:{c['line']};border:none;")
+        v.addWidget(_line)
+        _sec2 = QLabel("外观与行为", page)
+        _sec2.setStyleSheet(f"background:transparent;color:{c['text'].name()};"
+                            "font-size:13px;font-weight:700;")
+        v.addWidget(_sec2)
+        self.vertical_cb = CheckBox("竖排（靠屏幕边缘时更紧凑）", page)
+        self.vertical_cb.setChecked(bool(opts.get("vertical")))
+        self.vertical_cb.toggled.connect(
+            lambda _=False: self._update_selected())
+        self.autohide_cb = CheckBox("鼠标移开自动收起成小球", page)
+        self.autohide_cb.setChecked(bool(opts.get("autohide", True)))
+        self.autostart_cb = CheckBox("启动软件时自动显示挂件", page)
+        self.autostart_cb.setChecked(bool(opts.get("auto_start", True)))
+        self.game_hide_cb = CheckBox("全屏守卫：游戏/全屏时隐藏挂件、浮窗、观测（默认开）", page)
+        self.game_hide_cb.setChecked(bool(opts.get("game_hide", True)))
+        for cb in (self.vertical_cb, self.autohide_cb, self.autostart_cb,
+                   self.game_hide_cb):
+            cb.setStyleSheet("font-size:12px;")
+            v.addWidget(cb)
+        hint = QLabel("拖动挂件可移动位置；右键可以展开/收起、管理、隐藏或退出。", page)
+        hint.setWordWrap(True)
+        hint.setStyleSheet(f"background:transparent;color:{c['muted'].name()};"
+                           "font-size:11px;")
+        v.addWidget(hint)
+        v.addStretch(1)
+        self.tabs.addTab(page, "外观")
+
+    def _filter_devices(self, *_):
+        q = self.dev_search.text().strip().lower()
+        room = self.room_box.currentText()
+        for i in range(self.dev_list.count()):
+            it = self.dev_list.item(i)
+            name = it.text().lower()
+            rr = str(it.data(Qt.ItemDataRole.UserRole + 1) or "")
+            ok = (not q or q in name) and (room == "全部房间" or rr == room)
+            it.setHidden(not ok)
+
+    def _filter_scenes(self, *_):
+        q = self.sc_search.text().strip().lower()
+        for i in range(self.sc_list.count()):
+            it = self.sc_list.item(i)
+            it.setHidden(bool(q) and q not in it.text().lower())
+
+    def _update_selected(self):
+        try:
+            n = len(self._selected_devices) + len(self._selected_scenes)
+            self._selected_lbl.setText("已选 %d 项" % n)
+            _mode = ("click" if getattr(self, "click_radio", None)
+                     is not None and self.click_radio.isChecked()
+                     else "hover")
+            if hasattr(self, "_summary"):
+                self._summary.setText(
+                    "已选 %d 项 · 设备 %d · 场景 %d · %s"
+                    % (n, len(self._selected_devices),
+                       len(self._selected_scenes),
+                       "单击展开" if _mode == "click" else "悬停展开"))
+            if hasattr(self, "_clear_btn"):
+                self._clear_btn.setEnabled(n > 0)
+        except Exception:
+            pass
+
+    def _clear_selected(self):
+        self._selected_devices.clear()
+        self._selected_scenes.clear()
+        for attr in ("_ctrl_rows", "_disp_rows", "_sc_rows"):
+            for key, text, sub, cb, row in (getattr(self, attr, []) or []):
+                cb.blockSignals(True)
+                cb.setChecked(False)
+                cb.blockSignals(False)
+        self._update_selected()
+
+    def _refresh_float_status(self):
+        try:
+            self._float_status.setText(
+                ("已添加 %d 个悬浮小部件" % self._float_count)
+                if self._float_count else "还没有悬浮小部件")
+        except Exception:
+            pass
+
+    def _clear_floats(self):
+        try:
+            self.floatClear.emit()
+        finally:
+            self._float_count = 0
+            self._refresh_float_status()
+
+    def _emit_float(self, kind):
+        self.floatAdd.emit(kind)
+        self._float_count += 1
+        self._refresh_float_status()
+
+    def _float_menu(self):
+        from PySide6.QtWidgets import QMenu
+        menu = QMenu(self)
+        for label, kind in (("设备概览", "status"), ("电子时钟", "digital"),
+                            ("番茄钟", "pomodoro"), ("计数器", "counter"),
+                            ("便签", "note"), ("语录 / 轮播", "quote")):
+            menu.addAction("添加" + label, lambda _=False, k=kind: self._emit_float(k))
+        if self._float_count:
+            menu.addSeparator()
+            menu.addAction("清空全部悬浮小部件", self._clear_floats)
+        menu.exec(self._float_btn.mapToGlobal(self._float_btn.rect().bottomLeft()))
+
+    def result_data(self):
+        return {"devices": sorted(self._selected_devices),
+                "scenes": sorted(self._selected_scenes),
+                "vertical": self.vertical_cb.isChecked(),
+                "autohide": self.autohide_cb.isChecked(),
+                "auto_start": self.autostart_cb.isChecked(),
+                "expand_mode": ("click" if self.click_radio.isChecked()
+                                else "hover"),
+                "hover_expand": self.hover_radio.isChecked(),
+                "click_expand": self.click_radio.isChecked(),
+                "game_hide": self.game_hide_cb.isChecked()}

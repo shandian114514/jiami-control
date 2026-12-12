@@ -1,0 +1,50 @@
+﻿嘉米智控 1.0.0 第三方组件与许可证声明
+
+本程序包含以下第三方组件。完整许可证文本见同目录 LICENSE-*.txt。
+
+1. PySide6 6.12.0 / Qt 6.12.0
+   - 许可证：LGPL-3.0（Qt 开源版），另有商业许可
+   - 项目：https://www.qt.io/qt-for-python
+   - 本程序以独立 DLL 形式使用 Qt，未静态链接；用户可替换同目录下的 Qt DLL。
+   - 许可证文本：LICENSE-LGPL-3.0.txt
+
+2. PySide6-Fluent-Widgets (qfluentwidgets) 1.11.3
+   - 许可证：GNU GPL-3.0（免费版）；商业闭源分发需购买其商业许可
+   - 项目：https://github.com/zhiyiYo/PySide6-Fluent-Widgets
+   - 许可证文本：LICENSE-GPL-3.0.txt
+   - 重要：如果本项目不公开源代码，使用该组件可能不符合 GPL-3.0；
+     公开发布前应改为 GPL 兼容发布，或购买商业授权，或替换该组件。
+
+3. NumPy
+   - 许可证：BSD-3-Clause
+   - https://numpy.org/
+
+4. certifi
+   - 许可证：MPL-2.0
+   - https://github.com/certifi/python-certifi
+
+5. requests / urllib3 / idna / charset-normalizer
+   - 许可证：Apache-2.0 / MIT / BSD 等
+   - 见各项目仓库
+
+6. cryptography
+   - 许可证：Apache-2.0 / BSD-3-Clause
+   - https://github.com/pyca/cryptography
+
+7. Pillow
+   - 许可证：HPND
+   - https://python-pillow.org/
+
+8. psutil
+   - 许可证：BSD-3-Clause
+   - https://github.com/giampaolo/psutil
+
+9. keyring
+   - 许可证：MIT
+   - https://github.com/jaraco/keyring
+
+10. FFmpeg（如包内包含 ffmpeg）
+   - 许可证：LGPL/GPL，取决于构建选项
+   - https://ffmpeg.org/legal.html
+
+本文件不是法律意见。公开发布前请让法务确认 GPL/LGPL 义务。
