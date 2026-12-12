@@ -5420,6 +5420,7 @@ class App:
         if not self._guard_unlocked():
             return
         _session_floats = []
+        _initial_floats = list(A.load_cfg().get("desktop_floats") or [])
         try:
             devices, scenes = self._widget_catalog()
             cfg = A.load_cfg().get("widget_items") or {}
@@ -5451,19 +5452,14 @@ class App:
             finally:
                 self._widget_mgr = None
             if not _ok:
-                # 管理窗里的“添加小部件”是即时预览；取消必须撤掉本次新增。
-                for _w in list(_session_floats):
+                # 管理窗里的“添加/清空”都是即时预览；取消恢复进入前快照。
+                for _w in list(getattr(self, "_desktop_floats", []) or []):
                     try:
                         _w.close(); _w.deleteLater()
                     except Exception:
                         pass
-                    try:
-                        if _w in self._desktop_floats:
-                            self._desktop_floats.remove(_w)
-                    except Exception:
-                        pass
-                if _session_floats:
-                    self._save_desktop_floats()
+                self._desktop_floats = []
+                self._restore_desktop_float_records(_initial_floats)
             if _ok:
                 data = dlg.result_data()
                 data["auto_start_migrated"] = True
@@ -5702,6 +5698,38 @@ class App:
         except Exception:
             return int(x), int(y)
 
+    def _restore_desktop_float_records(self, records):
+        from floating_game import FloatingGame
+        from PySide6.QtCore import QPoint
+        if not hasattr(self, "_desktop_floats"):
+            self._desktop_floats = []
+        for rec in list(records or []):
+            if not isinstance(rec, dict):
+                continue
+            try:
+                _px = int(rec.get("x", 100)); _py = int(rec.get("y", 100))
+                w = FloatingGame(str(rec.get("variant") or "status"), None,
+                                 QPoint(_px, _py), desktop=True)
+                try:
+                    _nx, _ny = self._clamp_float_pos(
+                        _px, _py, w.width(), w.height())
+                    w.move(_nx, _ny)
+                except Exception:
+                    pass
+                w.moved.connect(self._save_desktop_floats)
+                w.removed.connect(lambda _w=None, x=w: self._drop_desktop_float(x))
+                if getattr(self, "_game_mode", False):
+                    w.hide()
+                    if not hasattr(self, "_game_floats_hidden"):
+                        self._game_floats_hidden = []
+                    self._game_floats_hidden.append(w)
+                else:
+                    w.show(); w.raise_()
+                self._desktop_floats.append(w)
+            except Exception:
+                log.debug("恢复单条桌面小部件失败", exc_info=True)
+        self._save_desktop_floats()
+
     def _restore_desktop_floats(self):
         if getattr(self, "_desktop_restored", False):
             return
@@ -5709,36 +5737,8 @@ class App:
             return
         self._desktop_restored = True
         try:
-            from floating_game import FloatingGame
-            from PySide6.QtCore import QPoint
-            records = A.load_cfg().get("desktop_floats") or []
-            if not hasattr(self, "_desktop_floats"):
-                self._desktop_floats = []
-            for rec in records:
-                if not isinstance(rec, dict):
-                    continue
-                try:
-                    _px = int(rec.get("x", 100)); _py = int(rec.get("y", 100))
-                    w = FloatingGame(str(rec.get("variant") or "status"), None,
-                                     QPoint(_px, _py), desktop=True)
-                    try:
-                        _nx, _ny = self._clamp_float_pos(
-                            _px, _py, w.width(), w.height())
-                        w.move(_nx, _ny)
-                    except Exception:
-                        pass
-                    w.moved.connect(self._save_desktop_floats)
-                    w.removed.connect(lambda _w=None, x=w: self._drop_desktop_float(x))
-                    if getattr(self, "_game_mode", False):
-                        w.hide()
-                        if not hasattr(self, "_game_floats_hidden"):
-                            self._game_floats_hidden = []
-                        self._game_floats_hidden.append(w)
-                    else:
-                        w.show(); w.raise_()
-                    self._desktop_floats.append(w)
-                except Exception:
-                    log.debug("恢复单条桌面小部件失败", exc_info=True)
+            self._restore_desktop_float_records(
+                A.load_cfg().get("desktop_floats") or [])
         except Exception:
             log.debug("恢复桌面小部件失败", exc_info=True)
 

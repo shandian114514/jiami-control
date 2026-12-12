@@ -77,9 +77,16 @@ class DeviceFloatCard(QWidget):
         if not prop:
             return None
         props = self.item.get("props") or {}
-        v = props.get(prop)
-        if v is None:
-            v = props.get(prop.replace("-", "_"))
+        aliases = {
+            "target-temperature": ("target-temperature", "target_temperature", "target-temp", "temp"),
+            "brightness": ("brightness", "brightness-level", "brightness_level"),
+            "target-position": ("target-position", "target_position", "position"),
+        }
+        v = None
+        for _k in aliases.get(prop, (prop,)):
+            v = props.get(_k)
+            if v is not None:
+                break
         if v is None:
             rng = (self.item.get("ranges") or {}).get(key) or []
             if len(rng) >= 2:
@@ -165,7 +172,8 @@ class DeviceFloatCard(QWidget):
             p.setFont(_font(12))
             p.drawText(QRectF(20, 80, 260, 40),
                        Qt.TextFlag.TextWordWrap,
-                       "设备离线，控制已锁定")
+                       ("设备离线，控制已锁定" if not self._online()
+                        else "使用电源按钮控制"))
 
         # 减 / 加
         if prop:
@@ -181,10 +189,16 @@ class DeviceFloatCard(QWidget):
 
         # 开关 pill
         on = bool(self.item.get("on", False))
-        p.setBrush(QColor("#1D4ED8" if on else QColor(255, 255, 255, 20)))
+        _online_now = self._online()
+        if not _online_now:
+            _pc = QColor(255, 255, 255, 14) if dark else QColor(15, 23, 42, 8)
+        else:
+            _pc = QColor("#1D4ED8" if on else QColor(255, 255, 255, 20))
+        p.setBrush(_pc)
         p.setPen(Qt.PenStyle.NoPen)
         p.drawRoundedRect(self._power, 13, 13)
-        p.setPen(QColor("#FFFFFF" if on else ("#B4BCC8" if dark else "#475569")))
+        p.setPen(QColor("#8FA0B8" if not _online_now else
+                        ("#FFFFFF" if on else ("#B4BCC8" if dark else "#475569"))))
         p.setFont(_font(10.5, QFont.Weight.Medium))
         p.drawText(self._power, Qt.AlignmentFlag.AlignCenter,
                    "离线" if not self._online() else ("关闭" if on else "打开"))
