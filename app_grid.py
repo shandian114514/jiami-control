@@ -5541,8 +5541,11 @@ class App:
                 lambda on, k=did, n=name: self._on_widget_item("device", k, n, on))
             w.valueRequested.connect(
                 lambda prop, val, k=did: self._on_widget_command("device", k, prop, val))
-            w.openRequested.connect(
-                lambda k=did, n=name: self._on_widget_open("device", k, n))
+            # 不再连接 openRequested：单设备卡不允许跳主窗。
+            w.powerRequested.connect(
+                lambda _on, c=w: QTimer.singleShot(1100, self._refresh_device_card))
+            w.valueRequested.connect(
+                lambda _p, _v, c=w: QTimer.singleShot(1100, self._refresh_device_card))
             w.removed.connect(self._drop_device_card)
             w.moved.connect(self._save_device_card)
             rec = (A.load_cfg().get("device_float") or {}) if restore else {}

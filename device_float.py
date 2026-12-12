@@ -54,7 +54,7 @@ class DeviceFloatCard(QWidget):
         self._minus = QRectF(20, self.H - 44, 30, 28)
         self._plus = QRectF(142, self.H - 44, 30, 28)
         self._hover = None
-        self.setToolTip("拖动移动 · 双击打开控制面板 · 右键移除")
+        self.setToolTip("拖动移动 · 卡片内直接控制 · 右键移除")
 
     # ---------- 数据 ----------
     def set_item(self, item):
@@ -98,6 +98,12 @@ class DeviceFloatCard(QWidget):
             except Exception:
                 pass
         return 0.0, 100.0, 0.0
+
+    def _online(self):
+        v = self.item.get("online", True)
+        if isinstance(v, str):
+            return v.strip().lower() in ("1", "true", "on", "yes")
+        return bool(v)
 
     # ---------- 绘制 ----------
     def paintEvent(self, e):
@@ -159,7 +165,7 @@ class DeviceFloatCard(QWidget):
             p.setFont(_font(12))
             p.drawText(QRectF(20, 80, 260, 40),
                        Qt.TextFlag.TextWordWrap,
-                       "双击打开控制面板")
+                       "设备离线，控制已锁定")
 
         # 减 / 加
         if prop:
@@ -181,7 +187,7 @@ class DeviceFloatCard(QWidget):
         p.setPen(QColor("#FFFFFF" if on else ("#B4BCC8" if dark else "#475569")))
         p.setFont(_font(10.5, QFont.Weight.Medium))
         p.drawText(self._power, Qt.AlignmentFlag.AlignCenter,
-                   "关闭" if on else "打开")
+                   "离线" if not self._online() else ("关闭" if on else "打开"))
 
         # 强调线
         p.setBrush(QColor(accent.red(), accent.green(), accent.blue(), 180))
@@ -218,16 +224,20 @@ class DeviceFloatCard(QWidget):
                 self.close()
                 return
             if self._power.contains(pos):
+                if not self._online():
+                    return
                 on = not bool(self.item.get("on", False))
                 self.item["on"] = on
                 self.powerRequested.emit(on)
                 self.update()
                 return
             if self._minus.contains(pos):
-                self._step_value(-1)
+                if self._online():
+                    self._step_value(-1)
                 return
             if self._plus.contains(pos):
-                self._step_value(1)
+                if self._online():
+                    self._step_value(1)
                 return
             self._drag = (e.globalPosition().toPoint(), self.pos())
             self._moved = False
@@ -255,14 +265,12 @@ class DeviceFloatCard(QWidget):
         super().mouseReleaseEvent(e)
 
     def mouseDoubleClickEvent(self, e):
-        self.openRequested.emit()
+        # 单设备卡不跳主窗/详情窗，所有控制都在卡内完成。
         e.accept()
 
     def contextMenuEvent(self, e):
         from PySide6.QtWidgets import QMenu
         menu = QMenu(self)
-        menu.addAction("打开控制面板", self.openRequested.emit)
-        menu.addSeparator()
         menu.addAction("移除这张卡", lambda: (self.removed.emit(), self.close()))
         menu.exec(e.globalPos())
 
