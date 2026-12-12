@@ -488,10 +488,13 @@ class App:
             from personalize_dialog import PersonalizeDialog
             from restart_dialog import RestartDialog
             cfg = A.load_cfg()
-            before = dict(cfg.get("personalization") or {})
+            before = {**PersonalizeDialog.DEFAULTS,
+                      **dict(cfg.get("personalization") or {})}
             dlg = PersonalizeDialog(before, self.win)
-            dlg.show_centered()
-            after = dict(dlg.options() or {})
+            if dlg.show_centered() != 1:
+                return
+            after = {**PersonalizeDialog.DEFAULTS,
+                     **dict(dlg.options() or {})}
             if after == before:
                 return
             cfg["personalization"] = after

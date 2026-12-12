@@ -940,7 +940,8 @@ class DeviceWallCard(GlassCard):
             name = str(d.get("name") or "设备")
             # 左边距 22 + 右侧开关 34 + 间距 8，给文字留出真实可用宽度
             avail = max(42.0, rect.width() - 64)
-            f9 = _font(10.5, QFont.Weight.Medium)
+            f9 = _font(11.0 if not isDarkTheme() else 10.5,
+                       QFont.Weight.DemiBold)
             fm9 = QFontMetrics(f9)
             max_lines = 2 if rect.height() >= 62 else 1
             lines, cur = [], ""
@@ -960,7 +961,7 @@ class DeviceWallCard(GlassCard):
             ty = rect.top() + 5
             for line in lines:
                 draw_text(p, QRectF(rect.left() + 22, ty, avail, 16), line,
-                          f9, QColor(c["text"]))
+                          f9, QColor("#0B0F17") if not isDarkTheme() else QColor(c["text"]))
                 ty += 15
             _is_power = str(d.get("control") or "none") == "power"
             _online = _wall_online(d)

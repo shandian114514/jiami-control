@@ -48,7 +48,7 @@ class PersonalizeDialog(QDialog):
         self.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setModal(True)
-        self.resize(820, 700)
+        self.resize(760, 620)
         c = _c()
         root = QVBoxLayout(self)
         root.setContentsMargins(20, 20, 20, 20)

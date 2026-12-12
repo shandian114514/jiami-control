@@ -652,12 +652,14 @@ class ToolsPage(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("pageTools")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         root = QVBoxLayout(self)
         root.setContentsMargins(28, 18, 28, 0)
         root.setSpacing(10)
 
         _tc = _c()
-        head = QLabel("工具", self)
+        self.head = QLabel("工具", self)
+        head = self.head
         head.setStyleSheet(
             f"background:transparent;color:{_tc['text']};"
             "font-size:26px;font-weight:700;")
@@ -684,14 +686,12 @@ class ToolsPage(QWidget):
         # 挂件
         self.widget_card = ToolCard(
             FluentIcon.APPLICATION, "桌面挂件",
-            "悬浮在桌面上的小挂件：不打开主窗口也能开关设备、执行场景；鼠标移开自动缩成小球。",
+            "不打开主窗口也能开关设备、执行场景；管理页可加设备控制小条或单设备悬浮卡。",
             body)
         self._widget_status = self.widget_card.add_status("未显示")
         self._widget_show_btn = self.widget_card.add_button(
             "显示挂件", self.widgetShow.emit, primary=True)
-        self.widget_card.add_button("管理挂件…", self.widgetManage.emit)
-        self.widget_card.add_button("设备控制挂件…", self.deviceWidgetRequested.emit)
-        self.widget_card.add_button("设备悬浮卡…", self.deviceCardRequested.emit)
+        self.widget_card.add_button("挂件与设备…", self.widgetManage.emit)
         self._widget_hide_btn = self.widget_card.add_button(
             "隐藏", self.widgetHide.emit)
         col.addWidget(self.widget_card)
@@ -898,6 +898,16 @@ class ToolsPage(QWidget):
 
     def refresh_theme(self):
         c = _c()
+        _bg = "#0B1119" if isDarkTheme() else "#F7F9FC"
+        self.setStyleSheet(
+            f"#pageTools{{background:{_bg};}}"
+            f"#pageTools QScrollArea{{background:transparent;border:none;}}")
+        try:
+            self.head.setStyleSheet(
+                f"background:transparent;color:{c['text']};"
+                "font-size:26px;font-weight:700;")
+        except Exception:
+            pass
         self.sub.setStyleSheet(
             f"background:transparent;color:{c['sub']};font-size:12.5px;")
         for lab in self.findChildren(QLabel):
