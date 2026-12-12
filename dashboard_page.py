@@ -92,6 +92,7 @@ class GlassCard(QWidget):
         self._bg_cache = None
         self._bg_key = None
         self._hover = 0.0
+        self._card_hover_enabled = True
         self._spot = None
         self._spot_r = 0.0
         self._spot_rt = 0.0
@@ -209,7 +210,7 @@ class GlassCard(QWidget):
         p.setClipPath(path)
         p.drawPixmap(0, 0, self._bg_cache)
         p.setOpacity(1.0)            # 文字/图标不跟着入场淡入，始终保持锐利
-        if self._hover > 0:
+        if self._card_hover_enabled and self._hover > 0:
             if isDarkTheme():
                 _hc = QColor(123, 167, 255); _hc.setAlpha(int(12 * self._hover))
             else:
@@ -755,6 +756,8 @@ class DeviceWallCard(GlassCard):
         self._devs = []
         self._tiles = []
         self._hover = -1
+        # 这里的 _hover 是 tile 下标，不能让基类把它当成整卡悬停。
+        self._card_hover_enabled = False
         self._shown = 0
         self._more_rect = None
 
@@ -872,6 +875,15 @@ class DeviceWallCard(GlassCard):
         draw_text(p, QRectF(24, 18, r.width() - 48, 18), "全屋可控设备",
                   _font(11.5, QFont.Weight.Medium), QColor(c["sub"]))
         _hidden = max(0, len(self._devs) - self._shown)
+        try:
+            _on_n = sum(1 for d in self._devs if _wall_online(d))
+            _cnt = "%d / %d 在线" % (_on_n, len(self._devs))
+            draw_text(p, QRectF(r.width() - (242 if _hidden else 138), 18,
+                                106, 16), _cnt,
+                      _font(9.5, QFont.Weight.Medium), QColor(c["muted"]),
+                      Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        except Exception:
+            pass
         if _hidden > 0:
             self._more_rect = QRectF(r.width() - 132, 14, 108, 22)
             p.setBrush(QColor(c["accent"]))
@@ -964,6 +976,7 @@ class DeviceWallCard(GlassCard):
 class DashboardEmpty(QWidget):
     """没有任何设备时的总览空状态：不显示假 0，只给下一步动作。"""
     syncRequested = Signal()
+    deviceWidgetRequested = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -1269,6 +1282,8 @@ class DashboardPage(QWidget):
         import app_menu
         menu = app_menu.menu(self)
         _pt = e.pos()
+        menu.addAction("添加设备控制挂件", self.deviceWidgetRequested.emit)
+        menu.addSeparator()
         for _label, _kind in (("猜拳 / 骰子（自动轮播）", "game"), ("语录 / 轮播", "quote"),
                               ("电子时钟", "digital"), ("设备概览", "status"), ("番茄钟", "pomodoro"),
                               ("计数器", "counter"), ("便签", "note")):
@@ -1664,6 +1679,19 @@ class DashboardPage(QWidget):
                 p.drawLine(0, yy, w, yy)
             p.setPen(Qt.PenStyle.NoPen)
         self._paint_aurora(p, c, w, h)
+        if getattr(self, "_has_devices", False):
+            # 页面标题/状态条：宣传图里有，实机也必须是真的。
+            _m = 20 if (w < 900 or h < 540) else 28
+            _accent = QColor(c["accent"]); _accent.setAlpha(220)
+            p.setPen(Qt.PenStyle.NoPen); p.setBrush(_accent)
+            p.drawRoundedRect(QRectF(_m, 17, 3, 17), 1.5, 1.5)
+            draw_text(p, QRectF(_m + 10, 10, 300, 24), "全屋总览",
+                      _font(16, QFont.Weight.DemiBold), QColor(c["text"]))
+            _dev = int(getattr(self, "_obs_snapshot", {}).get("devices", 0) or 0)
+            _on = int(getattr(self, "_obs_snapshot", {}).get("online", 0) or 0)
+            draw_text(p, QRectF(_m + 10, 33, 420, 14),
+                      "%d 台设备  ·  %d 在线  ·  本地同步" % (_dev, _on),
+                      _font(9.5, QFont.Weight.Medium), QColor(c["muted"]))
         if getattr(self, "_dots_on", False):
             dot = QColor("#1D4ED8" if not isDarkTheme() else "#93C5FD")
             dot.setAlpha(30 if not isDarkTheme() else 38)

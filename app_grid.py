@@ -838,6 +838,7 @@ class App:
                 self.service.refresh()
             self.win.page_devices.refresh_btn.clicked.connect(_manual_refresh)
             self.win.page_dashboard.syncRequested.connect(_manual_refresh)
+            self.win.page_dashboard.deviceWidgetRequested.connect(self._open_device_widget)
             self.win.page_devices.online_only.toggled.connect(self._toggle_online_only)
             self.win.page_devices.roomChipChanged.connect(self._on_room_chip)
             self.win.page_devices.recordRequested.connect(self._open_records)
@@ -5412,9 +5413,10 @@ class App:
         except Exception:
             pass
 
-    def _manage_widget(self):
+    def _manage_widget(self, focus_devices=False):
         if not self._guard_unlocked():
             return
+        _session_floats = []
         try:
             devices, scenes = self._widget_catalog()
             cfg = A.load_cfg().get("widget_items") or {}
@@ -5432,13 +5434,33 @@ class App:
                                 cfg.get("devices") or [], cfg.get("scenes") or [],
                                 rooms=self._rooms_list(),
                                 opts=opts, parent=self.win)
+            if focus_devices:
+                try:
+                    dlg.tabs.setCurrentIndex(0)
+                except Exception:
+                    pass
             self._widget_mgr = dlg
-            dlg.floatAdd.connect(self._add_desktop_float)
+            dlg.floatAdd.connect(
+                lambda kind: self._add_desktop_float(kind, _session_floats))
             dlg.floatClear.connect(self._clear_desktop_floats)
             try:
                 _ok = dlg.exec()
             finally:
                 self._widget_mgr = None
+            if not _ok:
+                # 管理窗里的“添加小部件”是即时预览；取消必须撤掉本次新增。
+                for _w in list(_session_floats):
+                    try:
+                        _w.close(); _w.deleteLater()
+                    except Exception:
+                        pass
+                    try:
+                        if _w in self._desktop_floats:
+                            self._desktop_floats.remove(_w)
+                    except Exception:
+                        pass
+                if _session_floats:
+                    self._save_desktop_floats()
             if _ok:
                 data = dlg.result_data()
                 data["auto_start_migrated"] = True
@@ -5479,7 +5501,19 @@ class App:
         _nx, _ny = self._clamp_float_pos(_x, _y, 260, 104)
         return QPoint(_nx, _ny)
 
-    def _add_desktop_float(self, kind):
+    def _open_device_widget(self):
+        """直达设备控制挂件：已选设备就直接显示，否则打开管理器的设备页。"""
+        if not self._guard_unlocked():
+            return
+        try:
+            if self._widget_selected_items():
+                self._ensure_widget(True)
+            else:
+                self._manage_widget(focus_devices=True)
+        except Exception:
+            log.exception("打开设备控制挂件失败")
+
+    def _add_desktop_float(self, kind, session=None):
         try:
             from floating_game import FloatingGame
             from PySide6.QtCore import QPoint
@@ -5494,6 +5528,8 @@ class App:
             if not hasattr(self, "_desktop_floats"):
                 self._desktop_floats = []
             self._desktop_floats.append(w)
+            if session is not None:
+                session.append(w)
             self._save_desktop_floats()
         except Exception:
             log.exception("添加桌面小部件失败")
@@ -6311,6 +6347,7 @@ class App:
                                         self._update_tools()))
             pg.widgetHide.connect(lambda: (self._hide_widget(), self._update_tools()))
             pg.widgetManage.connect(self._manage_widget)
+            pg.deviceWidgetRequested.connect(self._open_device_widget)
             pg.schedulesOpen.connect(self._open_schedules)
             pg.readonlyToggled.connect(self._set_readonly)
             pg.lockToggled.connect(self._set_app_lock)

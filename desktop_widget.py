@@ -1467,7 +1467,7 @@ class WidgetManager(QDialog):
         header = QHBoxLayout()
         left = QVBoxLayout()
         left.setSpacing(3)
-        title = QLabel("管理桌面挂件", self)
+        title = QLabel("桌面挂件与设备控制", self)
         title.setStyleSheet(f"background:transparent;color:{c['text'].name()};"
                             "font-size:24px;font-weight:700;")
         left.addWidget(title)
@@ -1479,8 +1479,15 @@ class WidgetManager(QDialog):
         self._summary = QLabel("", self)
         self._summary.setStyleSheet(f"background:transparent;color:{c['muted'].name()};font-size:10.5px;")
         left.addWidget(self._summary)
+        _dh = QLabel("设备控制挂件：勾选可控设备 → 保存，桌面出现控制小条；点设备可展开空调温度、灯光亮度/色温。", self)
+        _dh.setWordWrap(True)
+        _dh.setStyleSheet(
+            f"background:rgba(123,167,255,16);color:{c['accent'].name()};"
+            f"border:1px solid rgba(123,167,255,60);border-radius:8px;"
+            "padding:6px 9px;font-size:10.5px;")
+        left.addWidget(_dh)
         header.addLayout(left, 1)
-        self._float_btn = PushButton("＋ 悬浮小部件", self)
+        self._float_btn = PushButton("＋ 装饰小部件", self)
         self._float_btn.setFixedHeight(32)
         self._float_btn.setStyleSheet(
             f"QPushButton{{background:transparent;border:1px solid {c['accent'].name()};"
@@ -1715,7 +1722,7 @@ class WidgetManager(QDialog):
         ctrl = [d for d in self._devices if str(d.get("control") or "power") != "none"]
         disp = [d for d in self._devices if str(d.get("control") or "power") == "none"]
         self._ctrl_devices, self._disp_devices = ctrl, disp
-        _cols = 2 if self.width() >= 900 else 1
+        _cols = 2 if self.width() >= 820 else 1
         self._build_group_tab("可控设备", ctrl, "ctrl", cols=_cols)
         self._build_group_tab("只读设备", disp, "disp", cols=_cols)
 
