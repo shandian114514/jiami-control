@@ -715,11 +715,12 @@ class ActivityCard(GlassCard):
         cols = 10
         gap = 8.0
         size = 3.5
-        rows = 2
+        # 小窗 KPI 只有 88px：两排圆点会压住“在线/离线”文字，收成一排。
+        rows = 1 if r.height() < 100 else 2
         slots = min(max(total, 1), cols * rows)
         on_slots = int(round(online / total * slots)) if total else 0
         x0 = 24
-        y0 = r.height() - 6 - rows * gap
+        y0 = r.height() - 9 - (rows - 1) * gap
         idx = 0
         for row in range(rows):
             for col in range(cols):

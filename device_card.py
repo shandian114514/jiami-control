@@ -14,10 +14,11 @@ from __future__ import annotations
 import logging
 import time
 
-from PySide6.QtCore import Property, QPoint, QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import (Property, QEasingCurve, QPoint, QPointF,
+                            QPropertyAnimation, QRectF, Qt, Signal)
 from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import (QHBoxLayout, QLabel, QSizePolicy, QSlider,
-                               QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractButton, QHBoxLayout, QLabel,
+                               QSizePolicy, QSlider, QVBoxLayout, QWidget)
 from qfluentwidgets import (BodyLabel, CaptionLabel, FluentIcon, Slider,
                             SwitchButton, isDarkTheme)
 
@@ -237,21 +238,77 @@ class IconBadge(QWidget):
             p.drawText(rect, Qt.AlignmentFlag.AlignCenter, "?")
 
 
-class SafeSwitch(SwitchButton):
-    """开关：吃掉自己的鼠标事件，绝不冒泡给卡片（不弹窗、不拖拽）"""
+class SafeSwitch(QAbstractButton):
+    """轻量自绘开关：点击立即切换，120ms 圆点滑动，不再套 qfluent 重动画。"""
 
-    def mousePressEvent(self, e):
-        # 先让 qfluent 处理按压，圆点才会进入动画；再 accept 阻止冒泡到卡片。
-        super().mousePressEvent(e)
-        e.accept()
+    checkedChanged = Signal(bool)
 
-    def mouseReleaseEvent(self, e):
-        super().mouseReleaseEvent(e)
-        e.accept()
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setCheckable(True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFixedSize(52, 28)
+        self._pos = 1.0 if self.isChecked() else 0.0
+        self._anim = QPropertyAnimation(self, b"knobPos", self)
+        self._anim.setDuration(120)
+        self._anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self.toggled.connect(self._on_toggled)
 
-    def mouseDoubleClickEvent(self, e):
-        super().mouseDoubleClickEvent(e)
-        e.accept()
+    def _get_pos(self):
+        return float(self._pos)
+
+    def _set_pos(self, v):
+        self._pos = max(0.0, min(1.0, float(v)))
+        self.update()
+
+    knobPos = Property(float, _get_pos, _set_pos)
+
+    def _slide_to(self, on):
+        self._anim.stop()
+        self._anim.setStartValue(self._pos)
+        self._anim.setEndValue(1.0 if on else 0.0)
+        self._anim.start()
+
+    def _on_toggled(self, on):
+        self._slide_to(bool(on))
+        self.checkedChanged.emit(bool(on))
+
+    def setChecked(self, checked):
+        checked = bool(checked)
+        changed = self.isChecked() != checked
+        super().setChecked(checked)
+        # 即使调用方 blockSignals，也要把圆点放到正确侧。
+        self._slide_to(checked)
+        if changed and self.signalsBlocked():
+            pass
+
+    def setOnText(self, *_a):
+        pass
+
+    def setOffText(self, *_a):
+        pass
+
+    def paintEvent(self, e):
+        c = _theme()
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        w, h = self.width(), self.height()
+        on = self.isChecked()
+        enabled = self.isEnabled()
+        if not enabled:
+            bg = QColor(255, 255, 255, 18) if isDarkTheme() else QColor(15, 23, 42, 14)
+        elif on:
+            bg = QColor(c["accent"])
+        else:
+            bg = QColor(255, 255, 255, 28) if isDarkTheme() else QColor(15, 23, 42, 24)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(bg)
+        p.drawRoundedRect(QRectF(1, 4, w - 2, h - 8), (h - 8) / 2, (h - 8) / 2)
+        d = h - 8
+        x = 4 + self._pos * (w - d - 8)
+        p.setBrush(QColor("#FFFFFF") if enabled else QColor(180, 188, 200))
+        p.drawEllipse(QRectF(x, 4, d, d))
+        p.end()
 
 
 
