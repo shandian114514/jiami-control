@@ -977,6 +977,7 @@ class DashboardEmpty(QWidget):
     """没有任何设备时的总览空状态：不显示假 0，只给下一步动作。"""
     syncRequested = Signal()
     deviceWidgetRequested = Signal()
+    deviceCardRequested = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -1283,6 +1284,7 @@ class DashboardPage(QWidget):
         menu = app_menu.menu(self)
         _pt = e.pos()
         menu.addAction("添加设备控制挂件", self.deviceWidgetRequested.emit)
+        menu.addAction("添加设备悬浮卡", self.deviceCardRequested.emit)
         menu.addSeparator()
         for _label, _kind in (("猜拳 / 骰子（自动轮播）", "game"), ("语录 / 轮播", "quote"),
                               ("电子时钟", "digital"), ("设备概览", "status"), ("番茄钟", "pomodoro"),

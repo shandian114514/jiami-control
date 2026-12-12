@@ -629,6 +629,7 @@ class ToolsPage(QWidget):
     widgetHide = Signal()
     widgetManage = Signal()
     deviceWidgetRequested = Signal()
+    deviceCardRequested = Signal()
     schedulesOpen = Signal()
     readonlyToggled = Signal(bool)
     lockToggled = Signal(bool)
@@ -689,6 +690,7 @@ class ToolsPage(QWidget):
             "显示挂件", self.widgetShow.emit, primary=True)
         self.widget_card.add_button("管理挂件…", self.widgetManage.emit)
         self.widget_card.add_button("设备控制挂件…", self.deviceWidgetRequested.emit)
+        self.widget_card.add_button("设备悬浮卡…", self.deviceCardRequested.emit)
         self._widget_hide_btn = self.widget_card.add_button(
             "隐藏", self.widgetHide.emit)
         col.addWidget(self.widget_card)

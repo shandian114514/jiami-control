@@ -839,6 +839,7 @@ class App:
             self.win.page_devices.refresh_btn.clicked.connect(_manual_refresh)
             self.win.page_dashboard.syncRequested.connect(_manual_refresh)
             self.win.page_dashboard.deviceWidgetRequested.connect(self._open_device_widget)
+            self.win.page_dashboard.deviceCardRequested.connect(self._open_device_card_picker)
             self.win.page_devices.online_only.toggled.connect(self._toggle_online_only)
             self.win.page_devices.roomChipChanged.connect(self._on_room_chip)
             self.win.page_devices.recordRequested.connect(self._open_records)
@@ -5224,6 +5225,7 @@ class App:
                             default=("已开启" if it.get("on") else
                                      ("点击查看" if it.get("control") == "none" else "已关闭")))
             self.widget.set_items(items)
+            self._refresh_device_card()
         except Exception:
             log.debug("挂件刷新失败", exc_info=True)
 
@@ -5233,6 +5235,7 @@ class App:
             if not self._ui_unlocked():
                 return
             self._ensure_widget(True)
+            self._restore_device_card()
         except Exception:
             log.debug("启动恢复挂件失败", exc_info=True)
 
@@ -5500,6 +5503,118 @@ class App:
         _y = rect.center().y() - 52 + _off
         _nx, _ny = self._clamp_float_pos(_x, _y, 260, 104)
         return QPoint(_nx, _ny)
+
+    def _open_device_card_picker(self):
+        if not self._guard_unlocked():
+            return
+        try:
+            devices, _scenes = self._widget_catalog()
+            usable = [d for d in devices
+                      if str(d.get("control") or "none") in ("power", "position")]
+            if not usable:
+                self._toast("没有可控制设备，先刷新设备列表")
+                return
+            from device_float import DeviceCardPicker
+            dlg = DeviceCardPicker(usable, self.win)
+            if dlg.exec() and dlg.selected_item():
+                self._add_device_card(dlg.selected_item())
+        except Exception:
+            log.exception("打开设备悬浮卡选择失败")
+
+    def _add_device_card(self, item, restore=False):
+        try:
+            from device_float import DeviceFloatCard
+            if not isinstance(item, dict):
+                return
+            did = str(item.get("did") or item.get("key") or "")
+            if not did:
+                return
+            old = getattr(self, "_device_card", None)
+            if old is not None:
+                try:
+                    old.close(); old.deleteLater()
+                except Exception:
+                    pass
+            w = DeviceFloatCard(item, None)
+            name = str(item.get("name") or "设备")
+            w.powerRequested.connect(
+                lambda on, k=did, n=name: self._on_widget_item("device", k, n, on))
+            w.valueRequested.connect(
+                lambda prop, val, k=did: self._on_widget_command("device", k, prop, val))
+            w.openRequested.connect(
+                lambda k=did, n=name: self._on_widget_open("device", k, n))
+            w.removed.connect(self._drop_device_card)
+            w.moved.connect(self._save_device_card)
+            rec = (A.load_cfg().get("device_float") or {}) if restore else {}
+            if restore and isinstance(rec, dict) and rec.get("x") is not None:
+                x, y = int(rec.get("x", 100)), int(rec.get("y", 100))
+                nx, ny = self._clamp_float_pos(x, y, w.width(), w.height())
+                w.move(nx, ny)
+            else:
+                scr = self.app.primaryScreen().availableGeometry()
+                x = scr.right() - w.width() - 48
+                y = scr.top() + 120
+                nx, ny = self._clamp_float_pos(x, y, w.width(), w.height())
+                w.move(nx, ny)
+            self._device_card = w
+            w.show(); w.raise_()
+            if not restore:
+                self._save_device_card()
+        except Exception:
+            log.exception("创建设备悬浮卡失败")
+
+    def _save_device_card(self):
+        try:
+            w = getattr(self, "_device_card", None)
+            if w is None:
+                return
+            did = str((w.item or {}).get("did") or (w.item or {}).get("key") or "")
+            if not did:
+                return
+            cfg = A.load_cfg()
+            cfg["device_float"] = {"did": did, "x": int(w.x()), "y": int(w.y())}
+            A.save_cfg(cfg)
+        except Exception:
+            log.debug("保存设备悬浮卡失败", exc_info=True)
+
+    def _drop_device_card(self):
+        try:
+            w = getattr(self, "_device_card", None)
+            self._device_card = None
+            if w is not None:
+                try: w.close()
+                except Exception: pass
+                try: w.deleteLater()
+                except Exception: pass
+            cfg = A.load_cfg(); cfg["device_float"] = {}; A.save_cfg(cfg)
+        except Exception:
+            log.debug("移除设备悬浮卡失败", exc_info=True)
+
+    def _restore_device_card(self):
+        try:
+            rec = A.load_cfg().get("device_float") or {}
+            did = str(rec.get("did") or "")
+            if not did or getattr(self, "_device_card", None) is not None:
+                return
+            devices, _ = self._widget_catalog()
+            item = next((d for d in devices if str(d.get("did") or d.get("key")) == did), None)
+            if item is not None:
+                self._add_device_card(item, restore=True)
+        except Exception:
+            log.debug("恢复设备悬浮卡失败", exc_info=True)
+
+    def _refresh_device_card(self):
+        try:
+            w = getattr(self, "_device_card", None)
+            if w is None:
+                return
+            did = str((w.item or {}).get("did") or (w.item or {}).get("key") or "")
+            devices, _ = self._widget_catalog()
+            item = next((d for d in devices if str(d.get("did") or d.get("key")) == did), None)
+            if item is not None:
+                w.set_item(item)
+        except Exception:
+            pass
 
     def _open_device_widget(self):
         """直达设备控制挂件：已选设备就直接显示，否则打开管理器的设备页。"""
@@ -6348,6 +6463,7 @@ class App:
             pg.widgetHide.connect(lambda: (self._hide_widget(), self._update_tools()))
             pg.widgetManage.connect(self._manage_widget)
             pg.deviceWidgetRequested.connect(self._open_device_widget)
+            pg.deviceCardRequested.connect(self._open_device_card_picker)
             pg.schedulesOpen.connect(self._open_schedules)
             pg.readonlyToggled.connect(self._set_readonly)
             pg.lockToggled.connect(self._set_app_lock)
