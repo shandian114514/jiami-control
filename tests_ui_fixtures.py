@@ -2364,7 +2364,7 @@ def main():
         _AG2.A.load_cfg = _old_cfg6
     check(len(_fr._desktop_floats) == 1
           and getattr(_fr._desktop_floats[0], "variant", "") == "clock",
-          "bad float record does not abort later restore")
+          "failed float record does not abort later restore")
 
     # 80. 全屏游戏/视频进入时，口令台也要关闭并停语音
     class _TCmd:

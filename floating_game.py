@@ -229,6 +229,34 @@ class StatusCard(MiniCard):
         except Exception:
             pass
 
+class UnknownCard(QWidget):
+    """未知/旧版小部件占位：可见、可拖动，不再静默掉进游戏占位层。"""
+
+    def __init__(self, parent=None, variant=""):
+        super().__init__(parent)
+        self.variant = str(variant or "?")
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
+
+    def paintEvent(self, e):
+        c = _theme()
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        path = QPainterPath()
+        path.addRoundedRect(QRectF(1, 1, self.width() - 2, self.height() - 2), 14, 14)
+        p.fillPath(path, QColor(c["card"]))
+        p.setPen(QPen(QColor(c["border"]), 1))
+        p.drawPath(path)
+        p.setPen(QColor(c["text"]))
+        p.setFont(__import__("PySide6.QtGui", fromlist=["QFont"]).QFont("Microsoft YaHei UI", 10))
+        p.drawText(QRectF(16, 20, self.width() - 32, 24),
+                   Qt.AlignmentFlag.AlignLeft, "未知小部件")
+        p.setPen(QColor(c["sub"]))
+        p.setFont(__import__("PySide6.QtGui", fromlist=["QFont"]).QFont("Consolas", 8))
+        p.drawText(QRectF(16, 46, self.width() - 32, 20),
+                   Qt.AlignmentFlag.AlignLeft, "variant: " + self.variant)
+        p.end()
+
+
 class FloatingGame(QWidget):
     """悬浮小部件：可拖动、右键移除；desktop=True 时是独立桌面窗口"""
 
@@ -256,7 +284,7 @@ class FloatingGame(QWidget):
         self.move(pos)
 
     def _build(self, variant):
-        if variant == "digital":
+        if variant in ("clock", "digital"):
             return ClockCard(self)
         if variant == "pomodoro":
             return PomodoroCard(self)
@@ -266,8 +294,12 @@ class FloatingGame(QWidget):
             return NoteCard(self)
         if variant == "status":
             return StatusCard(self)
-        from minigame import FillerBox
-        return FillerBox(self, variant="clock" if variant == "quote" else "game")
+        if variant in ("game", "quote"):
+            from minigame import FillerBox
+            return FillerBox(self, variant="clock" if variant == "quote" else "game")
+        __import__("logging").getLogger("float").warning(
+            "未知桌面小部件 variant=%s，使用可见占位", variant)
+        return UnknownCard(self, variant)
 
     def _install_filter(self, w):
         w.installEventFilter(self)

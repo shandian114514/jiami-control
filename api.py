@@ -19,6 +19,7 @@ SERVICE, ACCOUNT = "JiaMiControl", "mijia_auth"
 APP_DIR = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "JiaMiControl"
 CFG_PATH = APP_DIR / "config.json"
 FINGERPRINT = "Created by Lightning - JiaMi Control"
+_CFG_READ_FAILED = False
 ANTI_RESALE = "本程序由闪电开源首发，严禁倒卖"
 
 DEFAULT_HOTKEYS = {                      # 默认全部为空：绝不预置快捷键，用户自己设
@@ -576,57 +577,91 @@ def sort_devices(devs):
     return sorted(devs, key=lambda d: (tier(d), zh_name(d)))
 
 def _load_cfg_raw() -> dict:
-    try:
-        if CFG_PATH.exists():
-            data = json.loads(CFG_PATH.read_text("utf-8"))
-            hot = dict(DEFAULT_HOTKEYS)
-            # 只保留用户自己设的；历史默认值（Ctrl+Alt+L/K/M）一律清空
-            for k, v in (data.get("hotkeys") or {}).items():
-                if str(v or "").strip().lower() in LEGACY_HOTKEYS:
-                    v = ""
-                hot[k] = v
-            return {"hotkeys": hot, "streams": data.get("streams") or {},
-                    "theme": data.get("theme", "light"),
-                    "scene_hotkeys": data.get("scene_hotkeys") or {},
-                    "link_groups": data.get("link_groups") or [],
-                    "tray_hint_shown": bool(data.get("tray_hint_shown")),
-                    "gang_map": data.get("gang_map") or {},
-                    "bindings": data.get("bindings") or {},
-                    "local_scenes": data.get("local_scenes") or [],
-                    "widget_items": data.get("widget_items") or {},
-                    "widget_pos": data.get("widget_pos") or [],
-                    "schedules": data.get("schedules") or [],
-                    "command_hotkey": str(data.get("command_hotkey", "shift+q") or ""),
-                    "readonly_mode": bool(data.get("readonly_mode")),
-                    "app_lock": data.get("app_lock") or {},
-                    "sched_last": data.get("sched_last") or {},
-                    "voice_auto": bool(data.get("voice_auto", True)),
-                    "end_game_mode": str(data.get("end_game_mode") or ""),
-                    "room_icons": data.get("room_icons") or {},
-                    "float_widgets": data.get("float_widgets") or [],
-                    "desktop_floats": data.get("desktop_floats") or [],
-                    "win_geometry": data.get("win_geometry") or [],
-                    "win_maximized": bool(data.get("win_maximized")),
-                    "shortcuts_enabled": bool(data.get("shortcuts_enabled", True)),
-                    "confirm_toggle": data.get("confirm_toggle") or [],
-                    "unprotect": data.get("unprotect") or [],
-                    "personalization": data.get("personalization") or {},
-                    "dashboard_style": data.get("dashboard_style", "classic"),
-                    "onboarding_version": int(data.get("onboarding_version") or 0)}
-    except Exception:
-        logging.getLogger("cfg").exception("读取配置失败，使用默认")
+    """读配置：OSError 重试，解析失败回退 .bak；仍失败则禁写，绝不覆盖原文件。"""
+    global _CFG_READ_FAILED
+
+    def _read_one(path):
+        last = None
+        for _ in range(3):
+            try:
+                return json.loads(path.read_text("utf-8")), None
+            except OSError as e:
+                last = e
+                time.sleep(0.10)
+            except Exception as e:
+                return None, e
+        return None, last
+
+    data = None
+    err = None
+    _main_failed = False
+    if CFG_PATH.exists():
+        data, err = _read_one(CFG_PATH)
+        if not isinstance(data, dict):
+            _main_failed = True
+    if not isinstance(data, dict) and CFG_PATH.with_suffix(".json.bak").exists():
+        bak, berr = _read_one(CFG_PATH.with_suffix(".json.bak"))
+        if isinstance(bak, dict):
+            data = bak
+            _main_failed = True
+            _CFG_READ_FAILED = True
+            logging.getLogger("cfg").warning(
+                "主配置读取失败，已回退 config.json.bak；本次运行禁止回写")
+            err = err or berr
+
+    if not isinstance(data, dict):
+        if not CFG_PATH.exists() and not CFG_PATH.with_suffix(".json.bak").exists():
+            _CFG_READ_FAILED = False
+            return _default_cfg()
+        _CFG_READ_FAILED = True
+        logging.getLogger("cfg").error("配置读取失败，使用默认；本次运行禁止回写")
+        # 只在真正 JSON 解析错误时隔离；OSError/占用先保留原文件
         try:
-            import shutil, time as _t
-            bad = CFG_PATH.with_name("config.bad-%s.json" % _t.strftime("%Y%m%d-%H%M%S"))
-            if CFG_PATH.exists():
-                shutil.copy2(CFG_PATH, bad)
-                logging.getLogger("cfg").warning("已备份损坏配置：%s", bad)
+            if isinstance(err, json.JSONDecodeError):
+                import shutil
+                bad = CFG_PATH.with_name(
+                    "config.bad-%s.json" % time.strftime("%Y%m%d-%H%M%S"))
+                if CFG_PATH.exists():
+                    shutil.copy2(CFG_PATH, bad)
+                    logging.getLogger("cfg").warning("已隔离损坏配置：%s", bad)
         except Exception:
             pass
-    return {"hotkeys": dict(DEFAULT_HOTKEYS), "streams": {}, "theme": "light",
-            "scene_hotkeys": {}, "link_groups": [],
-            "tray_hint_shown": False, "gang_map": {}, "bindings": {},
-            "unprotect": []}
+        return _default_cfg()
+
+    _CFG_READ_FAILED = bool(_main_failed)
+    hot = dict(DEFAULT_HOTKEYS)
+    for k, v in (data.get("hotkeys") or {}).items():
+        if str(v or "").strip().lower() in LEGACY_HOTKEYS:
+            v = ""
+        hot[k] = v
+    return {"hotkeys": hot, "streams": data.get("streams") or {},
+            "theme": data.get("theme", "light"),
+            "scene_hotkeys": data.get("scene_hotkeys") or {},
+            "link_groups": data.get("link_groups") or [],
+            "tray_hint_shown": bool(data.get("tray_hint_shown")),
+            "gang_map": data.get("gang_map") or {},
+            "bindings": data.get("bindings") or {},
+            "local_scenes": data.get("local_scenes") or [],
+            "widget_items": data.get("widget_items") or {},
+            "widget_pos": data.get("widget_pos") or [],
+            "schedules": data.get("schedules") or [],
+            "command_hotkey": str(data.get("command_hotkey", "shift+q") or ""),
+            "readonly_mode": bool(data.get("readonly_mode")),
+            "app_lock": data.get("app_lock") or {},
+            "sched_last": data.get("sched_last") or {},
+            "voice_auto": bool(data.get("voice_auto", True)),
+            "end_game_mode": str(data.get("end_game_mode") or ""),
+            "room_icons": data.get("room_icons") or {},
+            "float_widgets": data.get("float_widgets") or [],
+            "desktop_floats": data.get("desktop_floats") or [],
+            "win_geometry": data.get("win_geometry") or [],
+            "win_maximized": bool(data.get("win_maximized")),
+            "shortcuts_enabled": bool(data.get("shortcuts_enabled", True)),
+            "confirm_toggle": data.get("confirm_toggle") or [],
+            "unprotect": data.get("unprotect") or [],
+            "personalization": data.get("personalization") or {},
+            "dashboard_style": data.get("dashboard_style", "classic"),
+            "onboarding_version": int(data.get("onboarding_version") or 0)}
 
 
 
@@ -703,7 +738,9 @@ def _normalize_cfg(raw):
         if not isinstance(_x, dict):
             continue
         try:
-            _floats.append({"variant": str(_x.get("variant") or "status"),
+            _v = str(_x.get("variant") or "status")
+            _v = {"clock": "digital"}.get(_v, _v)
+            _floats.append({"variant": _v,
                             "x": int(_x.get("x", 100)),
                             "y": int(_x.get("y", 100))})
         except (TypeError, ValueError):
@@ -752,6 +789,10 @@ def load_cfg() -> dict:
 
 
 def save_cfg(cfg: dict):
+    global _CFG_READ_FAILED
+    if _CFG_READ_FAILED:
+        logging.getLogger("cfg").warning("配置读取失败，跳过回写，避免覆盖原文件")
+        return False
     try:
         APP_DIR.mkdir(parents=True, exist_ok=True)
         text = json.dumps(cfg, ensure_ascii=False, indent=2)

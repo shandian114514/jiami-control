@@ -5744,6 +5744,10 @@ class App:
                                 "x": int(_nx), "y": int(_ny)})
                 except Exception:
                     pass
+            # 恢复失败的记录不能因为一次保存被抹掉。
+            for _rec in list(getattr(self, "_failed_desktop_float_records", []) or []):
+                if isinstance(_rec, dict):
+                    arr.append(dict(_rec))
             cfg = A.load_cfg(); cfg["desktop_floats"] = arr; A.save_cfg(cfg)
         except Exception:
             pass
@@ -5759,6 +5763,7 @@ class App:
             except Exception:
                 pass
         self._desktop_floats = []
+        self._failed_desktop_float_records = []
         self._save_desktop_floats()
 
     def _drop_desktop_float(self, w):
@@ -5786,6 +5791,7 @@ class App:
         from PySide6.QtCore import QPoint
         if not hasattr(self, "_desktop_floats"):
             self._desktop_floats = []
+        _failed = []
         for rec in list(records or []):
             if not isinstance(rec, dict):
                 continue
@@ -5810,20 +5816,62 @@ class App:
                     w.show(); w.raise_()
                 self._desktop_floats.append(w)
             except Exception:
-                log.debug("恢复单条桌面小部件失败", exc_info=True)
-        self._save_desktop_floats()
+                _failed.append(rec)
+                log.warning("恢复桌面小部件失败 variant=%s",
+                            rec.get("variant") if isinstance(rec, dict) else "?",
+                            exc_info=True)
+        self._failed_desktop_float_records = _failed
+        # 恢复阶段禁止回写：调用方只在真正成功后才允许保存。
+        return not _failed
 
     def _restore_desktop_floats(self):
         if getattr(self, "_desktop_restored", False):
             return
         if not self._ui_unlocked():
             return
-        self._desktop_restored = True
+        records = A.load_cfg().get("desktop_floats") or []
+        if not records:
+            self._desktop_restored = True
+            return
         try:
-            self._restore_desktop_float_records(
-                A.load_cfg().get("desktop_floats") or [])
+            _ok = self._restore_desktop_float_records(records)
         except Exception:
-            log.debug("恢复桌面小部件失败", exc_info=True)
+            _ok = False
+            log.warning("恢复桌面小部件异常", exc_info=True)
+        if _ok:
+            self._desktop_restored = True
+            self._desktop_restore_attempts = 0
+            return
+        # 已成功的窗口保留；只重试失败记录，绝不回写配置。
+        _retry = list(getattr(self, "_failed_desktop_float_records", []) or [])
+        _n = int(getattr(self, "_desktop_restore_attempts", 0) or 0) + 1
+        self._desktop_restore_attempts = _n
+        if _n <= 3 and _retry:
+            from PySide6.QtCore import QTimer as _QT
+            _QT.singleShot(
+                1000, lambda recs=_retry: self._retry_desktop_float_restore(recs))
+        else:
+            log.warning("桌面小部件恢复失败 3 次，保留配置等待下次启动")
+
+    def _retry_desktop_float_restore(self, records):
+        if getattr(self, "_desktop_restored", False):
+            return
+        try:
+            _ok = self._restore_desktop_float_records(records)
+        except Exception:
+            _ok = False
+            log.warning("重试恢复桌面小部件异常", exc_info=True)
+        if _ok:
+            self._desktop_restored = True
+            self._desktop_restore_attempts = 0
+            return
+        _retry = list(getattr(self, "_failed_desktop_float_records", []) or [])
+        _n = int(getattr(self, "_desktop_restore_attempts", 0) or 0) + 1
+        self._desktop_restore_attempts = _n
+        if _n <= 3 and _retry:
+            from PySide6.QtCore import QTimer as _QT
+            _QT.singleShot(
+                1000, lambda recs=_retry: self._retry_desktop_float_restore(recs))
 
     def _rooms_list(self):
         try:

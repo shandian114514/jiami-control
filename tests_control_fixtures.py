@@ -416,7 +416,7 @@ def main():
         {"variant": "bad", "x": "oops", "y": 2},
         {"x": None},
     ]})["desktop_floats"]
-    if _fl != [{"variant": "clock", "x": 10, "y": 20}]:
+    if _fl != [{"variant": "digital", "x": 10, "y": 20}]:
         raise AssertionError("bad desktop_floats not normalized: %r" % (_fl,))
     print("PASS desktop floats normalize")
 
