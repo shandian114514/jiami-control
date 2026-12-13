@@ -139,12 +139,28 @@ def _copy_payload(src: Path, target: Path):
         raise RuntimeError((r.stderr or r.stdout or "powershell copy failed")[-800:])
 
 
+def _running_instances():
+    """检测正在运行的嘉米智控；覆盖安装前必须先退出，否则 DLL 会被占用。"""
+    try:
+        r = subprocess.run(
+            ["tasklist", "/FI", "IMAGENAME eq 嘉米智控.exe", "/FO", "CSV", "/NH"],
+            capture_output=True, text=True, timeout=8,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        out = (r.stdout or "").lower()
+        return "嘉米智控.exe".lower() in out and "no tasks" not in out
+    except Exception:
+        return False
+
+
 def do_install(target: Path, desktop_shortcut=True, startmenu_shortcut=True,
                autostart=False):
     src = payload_dir()
     exe = src / EXE_NAME
     if not exe.exists():
         return False, f"安装包缺少 {EXE_NAME}，请重新下载完整安装包。"
+    if _running_instances():
+        return False, ("检测到「嘉米智控」正在运行，文件会被占用。\n\n"
+                       "请先退出嘉米智控（托盘 → 退出），再重新运行安装器。")
     try:
         # 有些系统把用户目录/父目录标成高完整性，普通进程即使 ACL 有权限也写不进去。
         # 用系统自带的 icacls 把安装目录归给当前用户并降到 Medium。
