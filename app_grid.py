@@ -5752,7 +5752,9 @@ class App:
         except Exception:
             pass
 
-    def _clear_desktop_floats(self):
+    def _clear_desktop_floats(self, persist=True):
+        # 退登/会话重置也要收掉窗口，但绝不能因此把用户的悬浮层记录删掉。
+        log.info("清理桌面小部件 persist=%s", persist)
         try:
             self.win.page_devices.clear_all_floats(notify=False)
         except Exception:
@@ -5764,9 +5766,11 @@ class App:
                 pass
         self._desktop_floats = []
         self._failed_desktop_float_records = []
-        self._save_desktop_floats()
+        if persist:
+            self._save_desktop_floats()
 
     def _drop_desktop_float(self, w):
+        log.info("移除桌面小部件 variant=%s", getattr(w, "variant", "?"))
         try:
             if w in getattr(self, "_desktop_floats", []):
                 self._desktop_floats.remove(w)
@@ -7011,7 +7015,9 @@ class App:
             if self._cmd_win is not None:
                 self._cmd_win.close()
                 self._cmd_win = None
-            self._clear_desktop_floats()
+            # 只收窗口，不写配置；否则退登会把桌面时钟记录抹成 []。
+            self._clear_desktop_floats(persist=False)
+            self._desktop_restored = False
             old_ob = getattr(self, "_onboarding", None)
             if old_ob is not None:
                 old_ob.close()

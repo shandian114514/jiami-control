@@ -2366,6 +2366,23 @@ def main():
           and getattr(_fr._desktop_floats[0], "variant", "") == "clock",
           "failed float record does not abort later restore")
 
+    # 79b. 退登清理只收窗口，绝不能把 desktop_floats 写成空
+    class _PDClear:
+        def clear_all_floats(self, notify=False): pass
+    class _WClear:
+        page_devices = _PDClear()
+    class _FClear:
+        def close(self): pass
+        def deleteLater(self): pass
+    _lc = _AG2.App.__new__(_AG2.App)
+    _lc.win = _WClear()
+    _lc._desktop_floats = [_FClear()]
+    _lc._save_desktop_floats = lambda: (_ for _ in ()).throw(
+        AssertionError("logout cleanup must not save empty floats"))
+    _lc._clear_desktop_floats(persist=False)
+    check(_lc._desktop_floats == [],
+          "logout cleanup does not rewrite desktop_floats")
+
     # 80. 全屏游戏/视频进入时，口令台也要关闭并停语音
     class _TCmd:
         def __init__(self): self.closed = False
