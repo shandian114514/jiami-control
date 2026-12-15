@@ -48,7 +48,7 @@ except Exception as _import_err:
 
 APP_NAME = "嘉米智控"
 APP_ID = "JiaMiControl"
-APP_VER = "1.0.11"
+APP_VER = "1.0.12"
 PUBLISHER = "Lightning"
 EXE_NAME = "嘉米智控.exe"
 UNINST_EXE = "卸载嘉米智控.exe"
@@ -94,33 +94,53 @@ def first_asset(*names):
     return None
 
 
-def make_shortcut(lnk_path: Path, target: Path, icon: Path = None, workdir: Path = None):
+def make_shortcut(lnk_path: Path, target: Path, icon: Path = None, workdir: Path = None,
+                  arguments: str = None, window_style: int = None):
     import win32com.client
     shell = win32com.client.Dispatch("WScript.Shell")
     sc = shell.CreateShortcut(str(lnk_path))
     sc.TargetPath = str(target)
     sc.WorkingDirectory = str(workdir or target.parent)
     sc.Description = f"{APP_NAME} · 米家设备桌面控制端"
+    if arguments:
+        sc.Arguments = arguments
+    if window_style:
+        sc.WindowStyle = int(window_style)
     if icon and icon.exists():
         sc.IconLocation = str(icon)
     sc.Save()
 
 
 def write_uninstall_bat(target: Path):
+    """写一个真正能用的卸载脚本。
+
+    cmd.exe 按系统 ANSI 代码页读取 .bat，中文安装路径若用 UTF-8 无 BOM
+    会变成乱码，快捷方式删不掉；这里按 mbcs(GBK) 写入。
+    脚本退出后再由 PowerShell 删安装目录，避免 cmd 自己占用 .bat。
+    """
     bat = target / "uninstall.bat"
-    bat.write_text(
+    d = str(target).replace("'", "''")
+    text = (
         "@echo off\r\n"
+        f'taskkill /f /im "{EXE_NAME}" >nul 2>&1\r\n'
         f'del "%USERPROFILE%\\Desktop\\{APP_NAME}.lnk" >nul 2>&1\r\n'
         f'del "%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\{APP_NAME}.lnk" >nul 2>&1\r\n'
+        f'del "%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\卸载{APP_NAME}.lnk" >nul 2>&1\r\n'
         f'del "%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\{APP_NAME}.lnk" >nul 2>&1\r\n'
         f'reg delete "HKCU\\{UNINST_KEY}" /f >nul 2>&1\r\n'
-        "timeout /t 1 >nul\r\n"
-        'rd /s /q "%~dp0"\r\n',
-        encoding="utf-8")
+        'start "" /min powershell.exe -NoProfile -WindowStyle Hidden -Command '
+        f'"Start-Sleep -Seconds 2; Remove-Item -LiteralPath \'{d}\' -Recurse -Force -ErrorAction SilentlyContinue"\r\n'
+        "exit /b 0\r\n"
+    )
+    try:
+        bat.write_text(text, encoding="mbcs")
+    except Exception:
+        # 非中文 Windows 没有 mbcs 映射时退回 ANSI 兼容写法
+        bat.write_text(text, encoding="latin-1", errors="replace")
     return bat
 
 
-def write_uninstall_registry(target: Path, uninstall_exe: Path):
+def write_uninstall_registry(target: Path, uninstall_cmd: Path):
     import winreg
     try:
         key = winreg.CreateKey(winreg.HKEY_CURRENT_USER, UNINST_KEY)
@@ -131,8 +151,8 @@ def write_uninstall_registry(target: Path, uninstall_exe: Path):
     vals = {"DisplayName": APP_NAME, "DisplayVersion": APP_VER,
             "Publisher": PUBLISHER, "InstallLocation": str(target),
             "DisplayIcon": str(target / EXE_NAME),
-            "UninstallString": f'"{uninstall_exe}"',
-            "QuietUninstallString": f'"{uninstall_exe}" /quiet',
+            "UninstallString": f'cmd.exe /c ""{uninstall_cmd}""',
+            "QuietUninstallString": f'cmd.exe /c ""{uninstall_cmd}""',
             "NoModify": 1, "NoRepair": 1}
     for k, v in vals.items():
         winreg.SetValueEx(key, k, 0, winreg.REG_SZ if isinstance(v, str) else winreg.REG_DWORD, v)
@@ -172,6 +192,22 @@ def _running_instances():
         return False
 
 
+def _clean_target(target: Path):
+    """覆盖安装前清掉旧版本程序文件，避免旧 DLL/旧模块残留。"""
+    for name in ("_internal", "assets", EXE_NAME, UNINST_EXE,
+                 "uninstall.bat", "使用说明.txt", "免责声明与使用协议.txt",
+                 "install_error.txt"):
+        p = target / name
+        try:
+            if p.is_dir():
+                shutil.rmtree(p)
+            elif p.exists():
+                p.unlink()
+        except Exception:
+            # 被占用时保留，随后 Copy-Item 仍会尝试覆盖
+            pass
+
+
 def do_install(target: Path, desktop_shortcut=True, startmenu_shortcut=True,
                autostart=False):
     src = payload_dir()
@@ -198,6 +234,7 @@ def do_install(target: Path, desktop_shortcut=True, startmenu_shortcut=True,
     except Exception as e:
         return False, f"目录不可写：{target}\n{e}\n\n请换一个目录，或点『以管理员身份安装』。"
     try:
+        _clean_target(target)
         try:
             _copy_payload(src, target)
         except Exception:
@@ -223,7 +260,7 @@ def do_install(target: Path, desktop_shortcut=True, startmenu_shortcut=True,
             (target / "使用说明.txt").write_text(
                 "嘉米智控 · 米家设备桌面控制端\n\n"
                 "启动：双击「嘉米智控.exe」\n"
-                "卸载：双击「卸载嘉米智控.exe」，或 Windows 设置 → 应用 → 嘉米智控 → 卸载\n"
+                "卸载：开始菜单 → 卸载嘉米智控，或 Windows 设置 → 应用 → 嘉米智控 → 卸载\n"
                 "配置与本地记录保存在：%LOCALAPPDATA%\\JiaMiControl\n",
                 encoding="utf-8-sig")
         except Exception:
@@ -262,6 +299,17 @@ def do_install(target: Path, desktop_shortcut=True, startmenu_shortcut=True,
                 pass
             _safe_shortcut("开始菜单快捷方式",
                            start / f"{APP_NAME}.lnk")
+            try:
+                cmd_exe = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "cmd.exe"
+                un_lnk = start / f"卸载{APP_NAME}.lnk"
+                try:
+                    un_lnk.unlink(missing_ok=True)
+                except Exception:
+                    pass
+                make_shortcut(un_lnk, cmd_exe, icon, target,
+                              arguments=f'/c "{target / "uninstall.bat"}"', window_style=7)
+            except Exception as e:
+                _shortcut_errors.append(f"卸载快捷方式: {e}")
         if autostart:
             startup = (Path(os.environ["APPDATA"]) / "Microsoft/Windows/Start Menu/Programs/Startup")
             try:
@@ -271,7 +319,8 @@ def do_install(target: Path, desktop_shortcut=True, startmenu_shortcut=True,
             _safe_shortcut("开机启动快捷方式",
                            startup / f"{APP_NAME}.lnk")
         try:
-            write_uninstall_registry(target, target / UNINST_EXE)
+            write_uninstall_bat(target)
+            write_uninstall_registry(target, target / "uninstall.bat")
         except Exception as e:
             _shortcut_errors.append(f"卸载登记: {e}")
         return True, ("；".join(_shortcut_errors) if _shortcut_errors else "")
@@ -397,10 +446,6 @@ class Installer(QWidget):
         self._build()
         self._center()
         QTimer_in(self)
-
-    def _tick(self):
-        self._phase += 0.06
-        self.update()
 
     def paintEvent(self, e):
         p = QPainter(self)
@@ -719,9 +764,14 @@ def main():
         sys.exit(0 if ok else 1)
     if "--uninstall" in args:
         d = args[args.index("--dir") + 1] if "--dir" in args else DEFAULT_DIR
-        exe = Path(d) / UNINST_EXE
-        if exe.exists():
-            subprocess.Popen([str(exe)], cwd=str(Path(d)))
+        chosen = Path(d) / "uninstall.bat"
+        if not chosen.exists():
+            chosen = Path(d) / UNINST_EXE
+        if chosen.exists():
+            if chosen.suffix.lower() == ".bat":
+                subprocess.Popen(["cmd.exe", "/c", str(chosen)], cwd=str(Path(d)))
+            else:
+                subprocess.Popen([str(chosen)], cwd=str(Path(d)))
         sys.exit(0)
 
     app = QApplication(args)

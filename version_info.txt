@@ -14,12 +14,12 @@ VSVersionInfo(
       StringTable('080404B0', [
         StringStruct('CompanyName', 'Lightning'),
         StringStruct('FileDescription', '嘉米智控 · 米家设备桌面控制端'),
-        StringStruct('FileVersion', '1.0.11.0'),
+        StringStruct('FileVersion', '1.0.12.0'),
         StringStruct('InternalName', 'JiaMiControl'),
         StringStruct('LegalCopyright', 'Copyright (c) 2026 Lightning'),
         StringStruct('OriginalFilename', '嘉米智控.exe'),
         StringStruct('ProductName', '嘉米智控'),
-        StringStruct('ProductVersion', '1.0.11.0')
+        StringStruct('ProductVersion', '1.0.12.0')
       ])
     ]),
     VarFileInfo([VarStruct('Translation', [2052, 1200])])

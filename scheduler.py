@@ -13,12 +13,12 @@ import os
 import time
 import uuid
 
-from PySide6.QtCore import QObject, QSize, QTime, QTimer, Qt, Signal
+from PySide6.QtCore import QDate, QObject, QSize, QTime, QTimer, Qt, Signal
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import (QApplication, QComboBox as QtComboBox, QDialog,
-                               QFrame, QHBoxLayout, QLabel, QListWidget,
-                               QListWidgetItem,
-                               QTimeEdit, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QComboBox as QtComboBox, QDateEdit,
+                               QDialog, QFrame, QHBoxLayout, QLabel,
+                               QListWidget, QListWidgetItem, QTimeEdit,
+                               QVBoxLayout, QWidget)
 from qfluentwidgets import (CheckBox, ComboBox, PrimaryPushButton,
                             PushButton, TimePicker, isDarkTheme)
 
@@ -205,6 +205,22 @@ class ScheduleDialog(QDialog):
         self.repeat = ComboBox(right_box)
         self.repeat.addItems(["每天", "工作日", "仅一次"])
         field("重复", self.repeat)
+        self.date_lbl = QLabel("日期", right_box)
+        self.date_lbl.setStyleSheet(f"background:transparent;color:{c['sub']};font-size:11px;")
+        self.date_edit = QDateEdit(right_box)
+        self.date_edit.setCalendarPopup(True)
+        self.date_edit.setDisplayFormat("yyyy-MM-dd")
+        self.date_edit.setDate(QDate.currentDate())
+        self.date_edit.setFixedHeight(34)
+        self.date_edit.setStyleSheet(
+            "QDateEdit{background:%s;border:1px solid %s;border-radius:8px;"
+            "padding:0 10px;font-size:12px;color:%s;}"
+            "QDateEdit::drop-down{border:none;width:22px;}"
+            % (c['bg'], c['line'], c['text']))
+        rl.addWidget(self.date_lbl)
+        rl.addWidget(self.date_edit)
+        self.repeat.currentIndexChanged.connect(self._sync_once_date)
+        self._sync_once_date(self.repeat.currentIndex())
 
         # 这里用原生 QComboBox：qfluent 的弹出层在无边框弹窗里偶尔不展开
         self.target = QtComboBox(right_box)
@@ -308,6 +324,11 @@ class ScheduleDialog(QDialog):
             rl.addWidget(tm); rl.addLayout(leftv, 1)
             self.list.setItemWidget(it, row)
 
+    def _sync_once_date(self, idx):
+        once = int(idx) == 2
+        self.date_lbl.setVisible(once)
+        self.date_edit.setVisible(once)
+
     def _add(self):
         kind, key = self.target.currentData() or ("device", "")
         sel_text = self.target.currentText()
@@ -317,10 +338,11 @@ class ScheduleDialog(QDialog):
             action = "run"
         else:
             action = "on" if idx == 0 else "off"
+        repeat = ["daily", "weekday", "once"][self.repeat.currentIndex()]
         s = {"id": "sch_" + uuid.uuid4().hex[:8],
              "time": self.time_edit.getTime().toString("HH:mm"),
-             "repeat": ["daily", "weekday", "once"][self.repeat.currentIndex()],
-             "date": time.strftime("%Y-%m-%d") if self.repeat.currentIndex() == 2 else "",
+             "repeat": repeat,
+             "date": self.date_edit.date().toString("yyyy-MM-dd") if repeat == "once" else "",
              "kind": kind, "target": key, "name": name, "action": action,
              "online_only": bool(self.online_only.isChecked())}
         self._schedules.append(s)
