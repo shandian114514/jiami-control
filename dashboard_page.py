@@ -797,11 +797,6 @@ class DeviceWallCard(GlassCard):
     def enterEvent(self, e):
         self.update()
 
-    def leaveEvent(self, e):
-        self._hover = -1
-        self._spot = None
-        self.update()
-
     def _layout_tiles(self):
         r = self.rect()
         left, top = 24, 44
@@ -869,6 +864,7 @@ class DeviceWallCard(GlassCard):
     def leaveEvent(self, e):
         old = self._hover
         self._hover = -1
+        self._spot = None
         self._tile_update(old)
         super().leaveEvent(e)
 

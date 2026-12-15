@@ -48,7 +48,7 @@ except Exception as _import_err:
 
 APP_NAME = "嘉米智控"
 APP_ID = "JiaMiControl"
-APP_VER = "1.0.10"
+APP_VER = "1.0.11"
 PUBLISHER = "Lightning"
 EXE_NAME = "嘉米智控.exe"
 UNINST_EXE = "卸载嘉米智控.exe"
@@ -72,6 +72,26 @@ def payload_dir() -> Path:
         if cand.exists():
             return cand
     return base
+
+
+def first_asset(*names):
+    """按候选目录找安装器自己的图片。
+
+    onedir 打包后应用资源在 payload/_internal/assets，而安装器资源
+    在 _MEIPASS/assets；只查 payload/assets 会找不到 logo，界面就秃了。
+    """
+    bases = [payload_dir(), payload_dir() / "_internal"]
+    try:
+        bases.append(Path(getattr(sys, "_MEIPASS", "")))
+        bases.append(Path(__file__).parent)
+    except Exception:
+        pass
+    for base in bases:
+        for name in names:
+            p = Path(base) / "assets" / name
+            if p.exists():
+                return p
+    return None
 
 
 def make_shortcut(lnk_path: Path, target: Path, icon: Path = None, workdir: Path = None):
@@ -376,8 +396,6 @@ class Installer(QWidget):
         self._phase = 0.0
         self._build()
         self._center()
-        self._t = QTimer(self); self._t.setInterval(60)
-        self._t.timeout.connect(self._tick); self._t.start()
         QTimer_in(self)
 
     def _tick(self):
@@ -455,8 +473,8 @@ class Installer(QWidget):
                             "border-radius:26px;padding:7px;")
         for _n in ("logo_icon_with_dot.png", "logo_shell_256.png",
                    "logo_icon.png", "app.ico"):
-            _p = payload_dir() / "assets" / _n
-            if _p.exists():
+            _p = first_asset(_n)
+            if _p is not None:
                 _pm = QPixmap(str(_p))
                 if not _pm.isNull():
                     badge.setPixmap(_pm.scaled(max(40, _bs - 12), max(40, _bs - 12),
@@ -707,8 +725,8 @@ def main():
         sys.exit(0)
 
     app = QApplication(args)
-    icon = payload_dir() / "assets" / "app.ico"
-    if icon.exists():
+    icon = first_asset("app.ico")
+    if icon is not None:
         app.setWindowIcon(QIcon(str(icon)))
     win = Installer()
     win.show()

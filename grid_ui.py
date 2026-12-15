@@ -24,8 +24,9 @@ from PySide6.QtCore import (QParallelAnimationGroup, QRect, QRectF, QPointF,
                             QPropertyAnimation, QTimer, Qt, Signal, QSize, QEvent, QObject)
 from PySide6.QtGui import (QColor, QFont, QIcon, QPainter, QPainterPath, QPen,
                            QFontMetrics, QRadialGradient, QPixmap)
-from PySide6.QtWidgets import (QDialog, QMenu, QLayout, QApplication, QButtonGroup, QFrame, QGraphicsDropShadowEffect,
-                               QScrollArea,
+from PySide6.QtWidgets import (QCheckBox, QDialog, QMenu, QLayout, QApplication,
+                               QButtonGroup, QFrame, QGraphicsDropShadowEffect,
+                               QRadioButton, QScrollArea,
                                QComboBox, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget)
 from qfluentwidgets import (BodyLabel, CaptionLabel, CardWidget, FluentIcon,
                             FluentWindow, FlowLayout, NavigationItemPosition,
@@ -654,20 +655,6 @@ class StatsChip(QWidget):
         self._online = -1
         self.setMinimumWidth(150)
 
-    def paintEvent(self, e):
-        from PySide6.QtCore import QRectF
-        from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
-        c = theme_colors()
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        r = QRectF(0.5, 0.5, self.width() - 1, self.height() - 1)
-        path = QPainterPath(); path.addRoundedRect(r, 14, 14)
-        p.fillPath(path, QColor("#343941" if (self.underMouse() and isDarkTheme())
-                                else ("#FAFBFC" if self.underMouse() else c["card"])))
-        p.setPen(QPen(QColor("#C9D8FF" if self.underMouse() else "transparent"), 1))
-        p.drawPath(path)
-        p.end()
-
     def set_counts(self, total, online):
         if total == self._total and online == self._online:
             return
@@ -680,9 +667,13 @@ class StatsChip(QWidget):
         from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
         from PySide6.QtCore import QRectF, QPointF, Qt as _Qt
         dark = isDarkTheme()
+        hover = self.underMouse()
         text = "#6B7280" if not dark else "#9CA3AF"
-        bg = "#FFFFFF" if not dark else "#262A31"
-        border = "#E7EAF0" if not dark else "#34373C"
+        if dark:
+            bg = "#343941" if hover else "#262A31"
+        else:
+            bg = "#FAFBFC" if hover else "#FFFFFF"
+        border = "#C9D8FF" if hover else ("#34373C" if dark else "#E7EAF0")
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         r = QRectF(0.5, 0.5, self.width() - 1, self.height() - 1)
@@ -1624,6 +1615,16 @@ class GridPage(QWidget):
         from PySide6.QtCore import QTimer as _T
         _T.singleShot(320, self.restore_floats)
         _T.singleShot(40, self._intro_cards)
+        try:
+            self._resize_freeze = False
+            self.scroll.viewport().setUpdatesEnabled(True)
+        except Exception:
+            pass
+        try:
+            _T.singleShot(0, self._force_flow)
+            _T.singleShot(120, self._force_flow)
+        except Exception:
+            pass
 
     def play_intro(self):
         from PySide6.QtCore import QTimer as _T
@@ -1639,7 +1640,6 @@ class GridPage(QWidget):
         try:
             self.loading.setGeometry(self.scroll.viewport().rect())
             self._layout_fade()
-            self._layout_dock()
             try:
                 from PySide6.QtCore import QTimer as _T
                 _T.singleShot(0, self._fit_room_scroll)
@@ -1669,20 +1669,6 @@ class GridPage(QWidget):
         except Exception:
             pass
         self._force_flow()
-
-    def showEvent(self, e):
-        super().showEvent(e)
-        try:
-            self._resize_freeze = False
-            self.scroll.viewport().setUpdatesEnabled(True)
-        except Exception:
-            pass
-        try:
-            from PySide6.QtCore import QTimer as _T
-            _T.singleShot(0, self._force_flow)
-            _T.singleShot(120, self._force_flow)
-        except Exception:
-            pass
 
     def _find_gap(self):
         """找空白区；同一行相邻的空档合并成一条（长卡片用）"""
@@ -2952,6 +2938,73 @@ class GridPage(QWidget):
         return box
 
 
+class EndGameModeDialog(QDialog):
+    """小游戏落位选择：固定进设备列表，或作为悬浮卡片。
+
+    以前这个类被三处引用但从未定义，点“添加猜拳/骰子”只会抛 NameError，
+    然后被外层 except 吞掉，表现为按钮完全没反应。
+    """
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.mode = None
+        self.remember = False
+        self.setWindowTitle("添加小游戏")
+        self.setModal(True)
+        self.setMinimumWidth(430)
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, False)
+        c = theme_colors()
+        self.setStyleSheet(
+            f"QDialog{{background:{c['card']};}}"
+            f"QLabel{{background:transparent;color:{c['text']};"
+            "font-family:'Microsoft YaHei UI';}"
+            f"QRadioButton,QCheckBox{{background:transparent;color:{c['text']};"
+            "font-family:'Microsoft YaHei UI';font-size:13px;spacing:8px;}"
+            "QRadioButton::indicator{width:16px;height:16px;}"
+            "QCheckBox::indicator{width:16px;height:16px;}")
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(24, 22, 24, 18)
+        lay.setSpacing(10)
+        title = QLabel("猜拳 / 骰子放在哪里？", self)
+        title.setStyleSheet(
+            f"color:{c['text']};font-family:'Microsoft YaHei UI';"
+            "font-size:17px;font-weight:700;background:transparent;")
+        lay.addWidget(title)
+        sub = QLabel("固定卡会占一个设备列表空位；悬浮卡可以拖到桌面任意位置。",
+                     self)
+        sub.setWordWrap(True)
+        sub.setStyleSheet(
+            f"color:{c['sub']};font-family:'Microsoft YaHei UI';"
+            "font-size:11px;background:transparent;")
+        lay.addWidget(sub)
+        lay.addSpacing(6)
+        self.pin_radio = QRadioButton("固定到设备列表（推荐）", self)
+        self.float_radio = QRadioButton("悬浮在桌面上，可拖动", self)
+        self.pin_radio.setChecked(True)
+        lay.addWidget(self.pin_radio)
+        lay.addWidget(self.float_radio)
+        lay.addSpacing(4)
+        self.remember_cb = QCheckBox("记住选择，下次不再询问", self)
+        self.remember_cb.setChecked(True)
+        lay.addWidget(self.remember_cb)
+        lay.addSpacing(8)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        cancel = PushButton("取消", self)
+        ok = PushButton("确定", self)
+        cancel.clicked.connect(self.reject)
+        ok.clicked.connect(self._accept)
+        row.addWidget(cancel)
+        row.addWidget(ok)
+        lay.addLayout(row)
+        ok.setDefault(True)
+
+    def _accept(self):
+        self.mode = "pin" if self.pin_radio.isChecked() else "float"
+        self.remember = bool(self.remember_cb.isChecked())
+        self.accept()
+
+
 class MainWindow(FluentWindow):
     typeSelected = Signal(str)
     windowActivated = Signal()
@@ -2983,7 +3036,9 @@ class MainWindow(FluentWindow):
         self._ctx_router = None
         try:
             self._cursor_glow = CursorGlow(self.stackedWidget.currentWidget())
-            _pc = (A.load_cfg().get("personalization") or {})
+            import api as _A
+            _pc = (_A.load_cfg().get("personalization") or {})
+            self._pers_cache = dict(_pc)
             self._cursor_glow.set_options(
                 bool(_pc.get("glow", True)),
                 int(_pc.get("glow_size") or 180),
@@ -3138,6 +3193,7 @@ class MainWindow(FluentWindow):
         """主窗口缩放：通知外部重算抽屉位置"""
         super().resizeEvent(e)
         try:
+            _o = getattr(self, "_pers_cache", {}) or {}
             for _pg in (getattr(self, "page_devices", None), getattr(self, "page_types", None)):
                 try:
                     if _pg is not None and getattr(_pg, "body", None) is not None:
@@ -3200,6 +3256,7 @@ class MainWindow(FluentWindow):
     def apply_personalization(self, opts):
         try:
             _o = dict(opts or {})
+            self._pers_cache = dict(_o)
             if getattr(self, "_cursor_glow", None) is not None:
                 self._cursor_glow.attach(self.stackedWidget.currentWidget())
                 self._cursor_glow.raise_()
@@ -3259,6 +3316,7 @@ class MainWindow(FluentWindow):
         except Exception:
             pass
         try:
+            _o = getattr(self, "_pers_cache", {}) or {}
             for _pg in (getattr(self, "page_devices", None), getattr(self, "page_types", None)):
                 try:
                     if _pg is not None and getattr(_pg, "body", None) is not None:

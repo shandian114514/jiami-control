@@ -519,6 +519,7 @@ def parse(d, props=None) -> Caps:
         if bucket == "router":
             caps.is_network = True
         try:
+            import api as A
             caps.online = bool(A.is_online(d))
         except Exception:
             caps.online = bool(as_bool(_get(d, "isOnline", default=False))

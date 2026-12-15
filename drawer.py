@@ -56,6 +56,7 @@ class SlideDrawer(QWidget):
         self._mask = mask
         self._destroying = False
         self._hooked = False
+        self._esc = None
         self.setFixedWidth(width)
 
         c = ("#2A2D33", "#1E1F22", "#E5E7EB", "#3A3F47") if isDarkTheme() else \
@@ -156,6 +157,17 @@ class SlideDrawer(QWidget):
         self.show()
         self.raise_()
 
+        # Esc 关闭：抽屉打开后焦点在内部控件，主窗快捷键不一定收得到。
+        try:
+            if self._esc is None:
+                from PySide6.QtGui import QKeySequence, QShortcut
+                host = self.window() or self.parent()
+                self._esc = QShortcut(QKeySequence(Qt.Key.Key_Escape), host)
+                self._esc.setContext(Qt.ShortcutContext.WindowShortcut)
+                self._esc.activated.connect(self.close_drawer)
+        except Exception:
+            log.debug("抽屉 Esc 快捷键注册失败", exc_info=True)
+
         if self._mask is not None:
             self._mask._owner = self
             self._mask.setGeometry(self.parent().rect())
@@ -208,6 +220,13 @@ class SlideDrawer(QWidget):
         try:
             self._group.stop()
             self.hide()
+            if self._esc is not None:
+                try:
+                    self._esc.setEnabled(False)
+                    self._esc.deleteLater()
+                except Exception:
+                    pass
+                self._esc = None
             if (self._mask is not None
                     and getattr(self._mask, "_owner", None) is self):
                 self._mask.hide()

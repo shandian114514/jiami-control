@@ -14,6 +14,39 @@ from PySide6.QtCore import QObject, QRunnable, QThreadPool, QTimer, Signal
 
 log = logging.getLogger("worker")
 
+# 断网/账号服务器不可达时，10 秒一次的轮询会把同一份 traceback 写爆日志
+# （实测 45k 行）。同类网络错误 60 秒只完整记一次，其余降为 debug。
+_NET_LOG_LOCK = threading.Lock()
+_NET_LOG_LAST = [0.0]
+_NET_ERR_NAMES = (
+    "ConnectionError", "MaxRetryError", "NameResolutionError",
+    "ProtocolError", "NewConnectionError", "RemoteDisconnected",
+)
+
+
+def _is_network_error(exc):
+    for cls in type(exc).__mro__:
+        if cls.__name__ in _NET_ERR_NAMES:
+            return True
+    return False
+
+
+def _log_job_error(jid, exc):
+    if not _is_network_error(exc):
+        log.exception("后台任务失败 jid=%s", jid)
+        return
+    now = time.monotonic()
+    with _NET_LOG_LOCK:
+        quiet = (now - _NET_LOG_LAST[0]) < 60.0
+        if not quiet:
+            _NET_LOG_LAST[0] = now
+    if quiet:
+        log.debug("后台任务失败（网络不可用，同类错误已抑制）jid=%s: %s", jid, exc)
+    else:
+        log.warning("后台任务失败（网络不可用，后续 60 秒同类错误不再重复）jid=%s: %s",
+                    jid, exc)
+
+
 # 真实属性表 -> 统一展示标签。只缓存“用户看得懂”的属性，避免把所有内部字段都拉回来。
 _DISPLAY_MAP = {
     "temperature": "temp", "temperature-value": "temp", "temperature_value": "temp",
@@ -66,7 +99,7 @@ class Job(QRunnable):
         try:
             result = self.fn()
         except Exception as e:
-            log.exception("后台任务失败 jid=%s", self.jid)
+            _log_job_error(self.jid, e)
             try:
                 self.sig.done.emit((self.jid, False, str(e)))
             except RuntimeError:

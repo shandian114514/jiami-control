@@ -1132,16 +1132,6 @@ class GroupCard(QWidget):
         except Exception:
             log.debug("组状态设置失败")
 
-    def _click_blocked(self):
-        """换位动画期间挡点击；超过 1.5 秒视为过期（防止卡住后一直点不开）"""
-        if not getattr(self, "_no_click", False):
-            return False
-        import time as _t
-        if _t.time() - getattr(self, "_no_click_ts", 0.0) > 1.5:
-            self._no_click = False
-            return False
-        return True
-
     def set_on(self, on, force=False):
         try:
             if not force and time.time() < self._user_lock:

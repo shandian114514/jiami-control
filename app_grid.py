@@ -74,6 +74,7 @@ def install_excepthook():
     global _CRASH_SHOWN
 
     def hook(exc_type, exc, tb):
+        global _CRASH_SHOWN
         import traceback
         LOG_DIR.mkdir(parents=True, exist_ok=True)
         text = "".join(traceback.format_exception(exc_type, exc, tb))

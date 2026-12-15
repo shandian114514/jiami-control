@@ -297,7 +297,7 @@ class ScheduleDialog(QDialog):
             row.setStyleSheet("background:transparent;")
             rl = QHBoxLayout(row); rl.setContentsMargins(12, 8, 12, 8); rl.setSpacing(10)
             tm = QLabel(str(s.get("time") or ""), row)
-            tm.setStyleSheet(f"background:transparent;color:{c['text'] if False else _fg()};font-size:20px;font-weight:300;")
+            tm.setStyleSheet(f"background:transparent;color:{_fg()};font-size:20px;font-weight:300;")
             leftv = QVBoxLayout(); leftv.setSpacing(1)
             nm = QLabel(str(s.get("name") or ""), row)
             nm.setStyleSheet(f"background:transparent;color:{_fg()};font-size:12px;font-weight:600;")

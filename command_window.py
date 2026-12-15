@@ -15,8 +15,8 @@ import os
 import re
 import time
 
-from PySide6.QtCore import (QEvent, QPoint, QPointF, QPropertyAnimation, Qt,
-                            QTimer, Signal)
+from PySide6.QtCore import (QEasingCurve, QEvent, QPoint, QPointF,
+                            QPropertyAnimation, Qt, QTimer, Signal)
 from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (QApplication, QDialog, QHBoxLayout, QLabel,
                                QLineEdit, QListWidget, QListWidgetItem,
@@ -270,15 +270,30 @@ class CommandWindow(QDialog):
             pass
         super().hideEvent(e)
 
+    def show(self):
+        # 窗口还可见时再次呼出（旧淡出动画未结束）不会触发 showEvent，
+        # 必须在 show() 入口就取消关闭，否则旧动画结束会把新窗口关掉。
+        self._cancel_fade_close()
+        super().show()
+
+    def _cancel_fade_close(self):
+        old = getattr(self, "_close_anim", None)
+        if old is not None:
+            try:
+                old.stop()
+            except Exception:
+                pass
+            self._close_anim = None
+        self._closing = False
+        try:
+            self.setWindowOpacity(1.0)
+        except Exception:
+            pass
+
     def showEvent(self, e):
         super().showEvent(e)
         # 上一次淡出还没结束又被呼出：停掉旧动画，否则旧 finished 会把新窗口关掉
-        _old = getattr(self, "_close_anim", None)
-        if _old is not None:
-            try:
-                _old.stop()
-            except Exception:
-                pass
+        self._cancel_fade_close()
         self._touch()
         self._closing = False
         self._activated = False

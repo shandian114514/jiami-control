@@ -1787,11 +1787,11 @@ class WidgetManager(QDialog):
         self._update_selected()
 
     def _filter_devices(self, *_):
-        q = self.dev_search.text().strip().lower()
-        room = self.room_box.currentText()
-        for key, text, rr, cb, row in getattr(self, "_dev_rows", []):
-            ok = (not q or q in text.lower()) and (room == "全部房间" or rr == room)
-            row.setVisible(ok)
+        """兼容旧调用：设备页实际由 _build_group_tab 的局部过滤接管。"""
+        for attr in ("_ctrl_search", "_disp_search"):
+            _s = getattr(self, attr, None)
+            if _s is not None:
+                _s.textChanged.emit(_s.text())
 
     def _build_scene_tab(self):
         page = QWidget(self)
@@ -1889,22 +1889,6 @@ class WidgetManager(QDialog):
         v.addWidget(hint)
         v.addStretch(1)
         self.tabs.addTab(page, "外观")
-
-    def _filter_devices(self, *_):
-        q = self.dev_search.text().strip().lower()
-        room = self.room_box.currentText()
-        for i in range(self.dev_list.count()):
-            it = self.dev_list.item(i)
-            name = it.text().lower()
-            rr = str(it.data(Qt.ItemDataRole.UserRole + 1) or "")
-            ok = (not q or q in name) and (room == "全部房间" or rr == room)
-            it.setHidden(not ok)
-
-    def _filter_scenes(self, *_):
-        q = self.sc_search.text().strip().lower()
-        for i in range(self.sc_list.count()):
-            it = self.sc_list.item(i)
-            it.setHidden(bool(q) and q not in it.text().lower())
 
     def _update_selected(self):
         try:

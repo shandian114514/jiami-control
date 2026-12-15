@@ -20,6 +20,9 @@ APP_DIR = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "JiaMiControl
 CFG_PATH = APP_DIR / "config.json"
 FINGERPRINT = "Created by Lightning - JiaMi Control"
 _CFG_READ_FAILED = False
+# 主配置读失败、但 .bak 可用时，本次会话允许“恢复写回”：
+# 旧实现把 _CFG_READ_FAILED 永久置 True，导致用户之后改任何设置都静默丢失。
+_CFG_RECOVERED_FROM_BAK = False
 ANTI_RESALE = "本程序由闪电开源首发，严禁倒卖"
 
 DEFAULT_HOTKEYS = {                      # 默认全部为空：绝不预置快捷键，用户自己设
@@ -578,7 +581,8 @@ def sort_devices(devs):
 
 def _load_cfg_raw() -> dict:
     """读配置：OSError 重试，解析失败回退 .bak；仍失败则禁写，绝不覆盖原文件。"""
-    global _CFG_READ_FAILED
+    global _CFG_READ_FAILED, _CFG_RECOVERED_FROM_BAK
+    _CFG_RECOVERED_FROM_BAK = False
 
     def _read_one(path):
         last = None
@@ -604,9 +608,12 @@ def _load_cfg_raw() -> dict:
         if isinstance(bak, dict):
             data = bak
             _main_failed = True
-            _CFG_READ_FAILED = True
+            _CFG_RECOVERED_FROM_BAK = True
+            # 允许下一次 save_cfg 用“本次读到的备份内容”重建主配置；
+            # 不能永久禁写，否则用户后续改设置全部静默丢失。
+            _CFG_READ_FAILED = False
             logging.getLogger("cfg").warning(
-                "主配置读取失败，已回退 config.json.bak；本次运行禁止回写")
+                "主配置读取失败，已回退 config.json.bak；待下次保存时重建主配置")
             err = err or berr
 
     if not isinstance(data, dict):
@@ -628,7 +635,7 @@ def _load_cfg_raw() -> dict:
             pass
         return _default_cfg()
 
-    _CFG_READ_FAILED = bool(_main_failed)
+    _CFG_READ_FAILED = bool(_main_failed) and not _CFG_RECOVERED_FROM_BAK
     hot = dict(DEFAULT_HOTKEYS)
     for k, v in (data.get("hotkeys") or {}).items():
         if str(v or "").strip().lower() in LEGACY_HOTKEYS:
@@ -789,7 +796,7 @@ def load_cfg() -> dict:
 
 
 def save_cfg(cfg: dict):
-    global _CFG_READ_FAILED
+    global _CFG_READ_FAILED, _CFG_RECOVERED_FROM_BAK
     if _CFG_READ_FAILED:
         logging.getLogger("cfg").warning("配置读取失败，跳过回写，避免覆盖原文件")
         return False
@@ -804,15 +811,33 @@ def save_cfg(cfg: dict):
                 os.fsync(f.fileno())
             except Exception:
                 pass
-        try:
-            if CFG_PATH.exists():
-                import shutil
-                shutil.copy2(CFG_PATH, CFG_PATH.with_suffix(".json.bak"))
-        except Exception:
-            pass
+        if _CFG_RECOVERED_FROM_BAK:
+            # 主配置当时读不出来，不能把它复制到 .bak 覆盖唯一的可用备份。
+            # 只把原文件另存一份现场，再写新的主配置。
+            try:
+                if CFG_PATH.exists():
+                    import shutil
+                    bad = CFG_PATH.with_name(
+                        "config.before-recover-%s.json" %
+                        time.strftime("%Y%m%d-%H%M%S"))
+                    shutil.copy2(CFG_PATH, bad)
+                    logging.getLogger("cfg").warning(
+                        "重建主配置前保留原文件：%s", bad)
+            except Exception:
+                pass
+        else:
+            try:
+                if CFG_PATH.exists():
+                    import shutil
+                    shutil.copy2(CFG_PATH, CFG_PATH.with_suffix(".json.bak"))
+            except Exception:
+                pass
         os.replace(tmp, CFG_PATH)
+        _CFG_RECOVERED_FROM_BAK = False
+        return True
     except Exception:
         logging.getLogger("cfg").exception("保存配置失败")
+        return False
 
 
 # ---------------- 设备控制（供 UI 与热键共用） ----------------
