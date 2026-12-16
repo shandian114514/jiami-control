@@ -60,7 +60,7 @@ class RecordDialog(QDialog):
         head = QHBoxLayout()
         left = QVBoxLayout(); left.setSpacing(2)
         title = QLabel("记录", card)
-        title.setStyleSheet(f"background:transparent;color:{c['text']};font-size:23px;font-weight:700;")
+        title.setStyleSheet(f"background:transparent;color:{c['text']};font-size:22px;font-weight:700;")
         sub = QLabel("设备、场景、同步与异常，只保存在本机", card)
         sub.setStyleSheet(f"background:transparent;color:{c['sub']};font-size:11.5px;")
         left.addWidget(title); left.addWidget(sub)

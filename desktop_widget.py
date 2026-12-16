@@ -1629,7 +1629,7 @@ class WidgetManager(QDialog):
         left.setSpacing(3)
         title = QLabel("桌面挂件与设备控制", self)
         title.setStyleSheet(f"background:transparent;color:{c['text'].name()};"
-                            "font-size:24px;font-weight:700;")
+                            "font-size:22px;font-weight:700;")
         left.addWidget(title)
         tip = QLabel("勾选要放上桌面的设备和场景，选一种展开方式，保存后立即生效。", self)
         tip.setWordWrap(True)

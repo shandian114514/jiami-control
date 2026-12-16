@@ -99,15 +99,15 @@ class AboutDialog(QDialog):
         title = QLabel("关于与安全", self)
         title.setStyleSheet(
             f"background:transparent;color:{c['text']};"
-            "font-size:21px;font-weight:800;")
+            "font-size:22px;font-weight:700;")
         head.addWidget(title)
         head.addStretch(1)
         close = QPushButton("×", self)
-        close.setFixedSize(28, 28)
+        close.setFixedSize(30, 30)
         close.setCursor(Qt.CursorShape.PointingHandCursor)
         close.setStyleSheet(
             f"QPushButton{{background:transparent;border:none;color:{c['sub']};"
-            "font-size:18px;}QPushButton:hover{background:rgba(128,128,128,28);"
+            "font-size:16px;}QPushButton:hover{background:rgba(128,128,128,40);"
             "border-radius:7px;}")
         close.clicked.connect(self.reject)
         head.addWidget(close)
