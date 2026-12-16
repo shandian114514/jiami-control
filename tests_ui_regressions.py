@@ -575,6 +575,34 @@ def test_personalization_keys_persist():
         shutil.rmtree(tmpdir, ignore_errors=True)
 
 
+def test_empty_config_recovers_backup():
+    """主配置意外变成 {} 时，不能把用户设置全部重置；应回退到 .bak。"""
+    import tempfile
+    import shutil
+    from pathlib import Path
+    old = A.CFG_PATH
+    tmpdir = tempfile.mkdtemp(prefix="jiami_cfg_recover_")
+    A.CFG_PATH = Path(tmpdir) / "config.json"
+    try:
+        c = A.load_cfg()
+        c["widget_items"] = {"devices": ["d-recover"], "auto_start": False}
+        c["theme"] = "dark"
+        A.save_cfg(c)
+        c = A.load_cfg()
+        c["dashboard_style"] = "promo"
+        A.save_cfg(c)  # 第二次保存会把上一份完整配置放进 .bak
+        A.CFG_PATH.write_text("{}", encoding="utf-8")
+        c = A.load_cfg()
+        check(c.get("widget_items", {}).get("devices") == ["d-recover"]
+              and c.get("theme") == "dark",
+              "empty config recovers previous settings from .bak")
+        check(c.get("dashboard_style") == "classic",
+              "empty config recovery uses backup snapshot, not defaults")
+    finally:
+        A.CFG_PATH = old
+        shutil.rmtree(tmpdir, ignore_errors=True)
+
+
 def main():
     # 回归测试只能操作内存/临时配置，绝不能改用户的真实配置。这里加一道保险：
     # 内容有变化就恢复并让测试失败（防止某次漏恢复 patched load_cfg 又写回空配置）。
@@ -590,7 +618,8 @@ def main():
                test_app_lock_buttons, test_tools_widget_status,
                test_zoom_persistence, test_zoom_config_roundtrip,
                test_device_float_config_roundtrip,
-               test_personalization_keys_persist):
+               test_personalization_keys_persist,
+               test_empty_config_recovers_backup):
         fn()
     try:
         _cfg_after = A.CFG_PATH.read_bytes() if A.CFG_PATH.exists() else None

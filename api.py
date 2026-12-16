@@ -603,6 +603,17 @@ def _load_cfg_raw() -> dict:
         data, err = _read_one(CFG_PATH)
         if not isinstance(data, dict):
             _main_failed = True
+    # 空对象也按损坏处理：正常保存不会把有内容的配置变成 {}，如果主文件
+    # 突然成了 {} 且备份里还有用户设置，优先救回备份，避免一次误写把设备
+    # 选择、窗口位置、账号状态等全部重置。
+    if isinstance(data, dict) and not data and CFG_PATH.with_suffix(".json.bak").exists():
+        _bak_empty, _berr_empty = _read_one(CFG_PATH.with_suffix(".json.bak"))
+        if isinstance(_bak_empty, dict) and _bak_empty:
+            data = _bak_empty
+            _main_failed = True
+            _CFG_RECOVERED_FROM_BAK = True
+            logging.getLogger("cfg").warning(
+                "主配置为空，已回退 config.json.bak；待下次保存时重建主配置")
     if not isinstance(data, dict) and CFG_PATH.with_suffix(".json.bak").exists():
         bak, berr = _read_one(CFG_PATH.with_suffix(".json.bak"))
         if isinstance(bak, dict):
