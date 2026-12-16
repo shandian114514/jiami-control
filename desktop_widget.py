@@ -1461,13 +1461,10 @@ class DesktopWidget(QWidget):
             pass
 
         if self._collapsed:
-            # 不再在圆里套第二个圈（显土）：只保留主题色数量和一个很小的状态点。
+            # 不再在圆里套第二个圈，也不加无意义的小点；只保留主题色数量。
             p.setPen(QColor(accent))
             p.setFont(_font(17, QFont.Weight.DemiBold))
             p.drawText(r, Qt.AlignmentFlag.AlignCenter, str(len(self._items)))
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(accent))
-            p.drawEllipse(QRectF(r.right() - 15, r.bottom() - 15, 5, 5))
             p.end()
             return
 
