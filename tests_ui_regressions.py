@@ -576,6 +576,12 @@ def test_personalization_keys_persist():
 
 
 def main():
+    # 回归测试只能操作内存/临时配置，绝不能改用户的真实配置。这里加一道保险：
+    # 内容有变化就恢复并让测试失败（防止某次漏恢复 patched load_cfg 又写回空配置）。
+    try:
+        _cfg_before = A.CFG_PATH.read_bytes() if A.CFG_PATH.exists() else None
+    except Exception:
+        _cfg_before = None
     for fn in (test_widget_visibility, test_widget_hide_persists,
                test_widget_customization, test_widget_color_temp,
                test_drawer_scrolls_long_body, test_scheduler_target_sync,
@@ -586,6 +592,18 @@ def main():
                test_device_float_config_roundtrip,
                test_personalization_keys_persist):
         fn()
+    try:
+        _cfg_after = A.CFG_PATH.read_bytes() if A.CFG_PATH.exists() else None
+    except Exception:
+        _cfg_after = None
+    if _cfg_after != _cfg_before:
+        try:
+            if _cfg_before is None:
+                A.CFG_PATH.unlink(missing_ok=True)
+            else:
+                A.CFG_PATH.write_bytes(_cfg_before)
+        finally:
+            check(False, "regression tests must not modify real user config")
     print("ALL UI REGRESSION FIXTURES PASSED")
 
 
