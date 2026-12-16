@@ -62,7 +62,7 @@ class _Section(QFrame):
         self._title_btn.setStyleSheet(
             f"QPushButton{{background:transparent;border:none;text-align:left;"
             f"color:{c['text']};font-size:13px;font-weight:700;padding:0;}}"
-            "QPushButton:hover{text-decoration:underline;}")
+            f"QPushButton:hover{{color:{c['accent']};}}")
         self._title_btn.clicked.connect(self.toggle)
         lay.addWidget(self._title_btn)
         self._body_label = QLabel(body, self)
@@ -121,12 +121,24 @@ class AboutDialog(QDialog):
         root.setSpacing(12)
 
         head = QHBoxLayout()
+        title_box = QVBoxLayout(); title_box.setSpacing(2)
         title = QLabel("关于与安全", self)
         title.setStyleSheet(
             f"background:transparent;color:{c['text']};"
             "font-size:22px;font-weight:700;")
-        head.addWidget(title)
+        title_box.addWidget(title)
+        sub = QLabel("版本信息、安全边界、数据处理与许可说明", self)
+        sub.setStyleSheet(
+            f"background:transparent;color:{c['sub']};font-size:11px;")
+        title_box.addWidget(sub)
+        head.addLayout(title_box)
         head.addStretch(1)
+        ver_chip = QLabel(f"v{APP_VERSION}", self)
+        ver_chip.setStyleSheet(
+            f"background:{c['soft']};color:{c['accent']};"
+            f"border:1px solid {c['line']};border-radius:9px;"
+            "padding:3px 9px;font-size:11px;font-weight:700;")
+        head.addWidget(ver_chip, 0, Qt.AlignmentFlag.AlignVCenter)
         close = QPushButton("×", self)
         close.setFixedSize(30, 30)
         close.setCursor(Qt.CursorShape.PointingHandCursor)
