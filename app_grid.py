@@ -6777,6 +6777,8 @@ class App:
 
     def _bind_tools(self):
         try:
+            # 左下角品牌名（深色模式下面那个「嘉米智控」）也能打开关于与安全面板。
+            self.win.aboutRequested.connect(self._open_about)
             pg = getattr(self.win, "page_tools", None) if self.win else None
             if pg is None:
                 return

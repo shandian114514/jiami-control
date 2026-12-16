@@ -608,6 +608,49 @@ def test_empty_config_recovers_backup():
         shutil.rmtree(tmpdir, ignore_errors=True)
 
 
+def test_about_entry_and_version():
+    """关于与安全必须真的能打开；版本号不能用写死的旧文本。"""
+    from about_dialog import AboutDialog, APP_VERSION
+    from tools_page import ToolsPage
+    from PySide6.QtWidgets import QPushButton
+    tp = ToolsPage()
+    check(APP_VERSION in tp._about_ver_label.text(),
+          "tools about card shows the real app version")
+    got = []
+    tp.aboutRequested.connect(lambda: got.append(1))
+    btn = next((b for b in tp.about_card.findChildren(QPushButton)
+                if "版本与安全说明" in b.text()), None)
+    check(btn is not None, "tools about card has a visible About-Safety button")
+    if btn is not None:
+        btn.click()
+        check(got == [1], "tools About-Safety button emits aboutRequested")
+    tp.close(); tp.deleteLater(); app.processEvents()
+
+    import grid_ui as G
+    w = G.MainWindow()
+    got2 = []
+    w.aboutRequested.connect(lambda: got2.append(1))
+    ub = w.navigationInterface.widget("user")
+    check(ub is not None and "关于与安全" in ub.toolTip(),
+          "bottom-left brand nav advertises About-Safety")
+    if ub is not None:
+        ub.click(); app.processEvents()
+        check(got2 == [1], "bottom-left brand nav emits aboutRequested")
+    w.close(); w.deleteLater(); app.processEvents()
+
+    d = AboutDialog(None)
+    check(len(getattr(d, "_sections", [])) >= 4,
+          "About-Safety sections are collapsible")
+    check(d._sections[0]._expanded and not d._sections[1]._expanded,
+          "only first About section expands by default")
+    d._sections[1]._title_btn.click()
+    app.processEvents()
+    check(d._sections[1]._expanded
+          and not d._sections[1]._body_label.isHidden(),
+          "clicking About section title expands its text")
+    d.close(); d.deleteLater(); app.processEvents()
+
+
 def main():
     # 回归测试只能操作内存/临时配置，绝不能改用户的真实配置。这里加一道保险：
     # 内容有变化就恢复并让测试失败（防止某次漏恢复 patched load_cfg 又写回空配置）。
@@ -624,7 +667,8 @@ def main():
                test_zoom_persistence, test_zoom_config_roundtrip,
                test_device_float_config_roundtrip,
                test_personalization_keys_persist,
-               test_empty_config_recovers_backup):
+               test_empty_config_recovers_backup,
+               test_about_entry_and_version):
         fn()
     try:
         _cfg_after = A.CFG_PATH.read_bytes() if A.CFG_PATH.exists() else None

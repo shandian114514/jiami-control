@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QHBoxLayout,
                                QWidget)
 from qfluentwidgets import isDarkTheme
 
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.1.1"
 REPO_URL = "https://github.com/shandian114514/jiami-control"
 RELEASES_URL = REPO_URL + "/releases"
 
@@ -46,26 +46,51 @@ def _version(name: str, fallback: str = "—") -> str:
 
 
 class _Section(QFrame):
-    def __init__(self, title: str, body: str, c: dict, parent=None):
+    def __init__(self, title: str, body: str, c: dict, parent=None,
+                 expanded: bool = True):
         super().__init__(parent)
+        self._title_text = title
+        self._expanded = bool(expanded)
         self.setStyleSheet(
             f"QFrame{{background:{c['card']};border:1px solid {c['line']};"
             "border-radius:14px;}")
         lay = QVBoxLayout(self)
         lay.setContentsMargins(16, 13, 16, 14)
         lay.setSpacing(7)
-        t = QLabel(title, self)
-        t.setStyleSheet(
-            f"background:transparent;border:none;color:{c['text']};"
-            "font-size:13px;font-weight:700;")
-        lay.addWidget(t)
-        b = QLabel(body, self)
-        b.setWordWrap(True)
-        b.setTextFormat(Qt.TextFormat.RichText)
-        b.setStyleSheet(
+        self._title_btn = QPushButton(self)
+        self._title_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._title_btn.setStyleSheet(
+            f"QPushButton{{background:transparent;border:none;text-align:left;"
+            f"color:{c['text']};font-size:13px;font-weight:700;padding:0;}}"
+            "QPushButton:hover{text-decoration:underline;}")
+        self._title_btn.clicked.connect(self.toggle)
+        lay.addWidget(self._title_btn)
+        self._body_label = QLabel(body, self)
+        self._body_label.setWordWrap(True)
+        self._body_label.setTextFormat(Qt.TextFormat.RichText)
+        self._body_label.setStyleSheet(
             f"background:transparent;border:none;color:{c['sub']};"
             "font-size:11.5px;line-height:1.65;")
-        lay.addWidget(b)
+        self._body_label.setVisible(self._expanded)
+        lay.addWidget(self._body_label)
+        self._sync_header()
+
+    def _sync_header(self):
+        arrow = "▾" if self._expanded else "▸"
+        self._title_btn.setText("%s  %s" % (arrow, self._title_text))
+
+    def toggle(self):
+        self.set_expanded(not self._expanded)
+
+    def set_expanded(self, expanded: bool):
+        self._expanded = bool(expanded)
+        self._body_label.setVisible(self._expanded)
+        self._sync_header()
+        try:
+            self.layout().activate()
+        except Exception:
+            pass
+        self.updateGeometry()
 
 
 class AboutDialog(QDialog):
@@ -274,8 +299,15 @@ class AboutDialog(QDialog):
              "作者与贡献者不对任何直接或间接损失承担责任。<br><br>"
              "如果你不同意上述条款，请立即停止使用并卸载本软件。"),
         ]
-        for title, text in sections:
-            lay.addWidget(_Section(title, text, c, holder))
+        hint = QLabel("点击条目标题展开 / 收起；只需查看你关心的部分。", holder)
+        hint.setStyleSheet(
+            f"background:transparent;color:{c['sub']};font-size:10px;")
+        lay.addWidget(hint)
+        self._sections = []
+        for _i, (title, text) in enumerate(sections):
+            layer = _Section(title, text, c, holder, expanded=(_i == 0))
+            self._sections.append(layer)
+            lay.addWidget(layer)
         lay.addStretch(1)
         area.setWidget(holder)
         return area

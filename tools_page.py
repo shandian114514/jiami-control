@@ -822,15 +822,20 @@ class ToolsPage(QWidget):
         self.lock_card.add_button("修改密码…", self.passwordChange.emit)
         col.addWidget(self.lock_card)
 
-        # 关于
-        about_desc = ("嘉米智控 · 米家设备桌面控制端（第三方非官方开源工具）。"
-                      "本程序由闪电开源首发，严禁倒卖；开源项目，未经授权禁止倒卖。")
-        self.about_card = ToolCard(FluentIcon.HEART, "关于", about_desc, body)
+        # 关于与安全：这个入口以前根本没有按钮，点击左下角品牌名也没反应，
+        # 导致整个 AboutDialog 实际不可达；版本号还写死成 v1.0。现在两处都能进。
+        try:
+            from about_dialog import APP_VERSION as _APP_VER
+        except Exception:
+            _APP_VER = ""
+        about_desc = ("嘉米智控 · 米家设备桌面控制端（第三方非官方开源工具，GPL-3.0）。"
+                      "版本信息、安全边界、数据处理与许可声明在「版本与安全说明」中。")
+        self.about_card = ToolCard(FluentIcon.HEART, "关于与安全", about_desc, body)
+        self._about_ver_label = self.about_card.add_status(
+            ("v%s · 第三方非官方" % _APP_VER) if _APP_VER else "第三方非官方")
+        self.about_card.add_button("版本与安全说明…", self.aboutRequested.emit,
+                                   primary=True)
         self.about_card.add_button("赞助支持", self.sponsorRequested.emit)
-        ver = QLabel("v1.0 · 非官方", body)
-        ver.setStyleSheet(
-            f"background:transparent;color:{_c()['muted']};font-size:11px;")
-        self.about_card.actions.addWidget(ver)
         col.addWidget(self.about_card)
 
         col.addStretch(1)

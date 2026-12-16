@@ -3104,6 +3104,7 @@ class MainWindow(FluentWindow):
     feedback = Signal(str)                          # 卡片控制过忙/被拒提示
     sliderBusy = Signal(str, bool)                # (did, 是否正在拖)
     sliderCommitted = Signal(object, str, int)    # (卡片, 属性键, 数值)
+    aboutRequested = Signal()                      # 左下角品牌名 / 查看版本与安全说明
 
     def __init__(self, on_toggle=None, on_open=None, on_logout=None, on_theme=None):
         super().__init__()
@@ -3249,8 +3250,10 @@ class MainWindow(FluentWindow):
                 "logo_nav_white.png" if isDarkTheme() else "logo_nav.png")
             _user_icon = QIcon(str(_nav_logo)) if _nav_logo.exists() else getattr(
                 FluentIcon, "FINGERPRINT", FluentIcon.HOME)
-            nav.addWidget("user",
-                          NavigationPushButton(_user_icon, "嘉米智控", False),
+            _user_nav = NavigationPushButton(_user_icon, "嘉米智控", False)
+            _user_nav.setToolTip("关于与安全 · 版本信息、安全边界、许可声明")
+            nav.addWidget("user", _user_nav,
+                          onClick=lambda: self.aboutRequested.emit(),
                           position=NavigationItemPosition.BOTTOM)
             nav.expand(useAni=False)             # 默认展开，显示文字
         except Exception:
