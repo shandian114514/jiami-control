@@ -691,9 +691,11 @@ class ToolsPage(QWidget):
         self._widget_status = self.widget_card.add_status("未显示")
         self._widget_show_btn = self.widget_card.add_button(
             "显示挂件", self.widgetShow.emit, primary=True)
+        self._widget_show_btn.setToolTip("立即显示桌面挂件，并记住下次启动继续显示")
         self.widget_card.add_button("挂件与设备…", self.widgetManage.emit)
         self._widget_hide_btn = self.widget_card.add_button(
             "隐藏", self.widgetHide.emit)
+        self._widget_hide_btn.setToolTip("收起桌面挂件，下次启动也不会自动显示")
         col.addWidget(self.widget_card)
 
         # 全屏守卫

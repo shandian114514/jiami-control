@@ -413,13 +413,28 @@ def test_app_lock_buttons():
     s.close(); s.deleteLater(); u.close(); u.deleteLater()
 
 
+def test_tools_widget_status():
+    from tools_page import ToolsPage
+    tp = ToolsPage()
+    tp.set_status(widget_visible=False, widget_auto=False)
+    check("不会自动弹出" in tp._widget_status.text(),
+          "tools page shows widget stays hidden after dismissal")
+    tp.set_status(widget_visible=False, widget_auto=True)
+    check("下次启动自动显示" in tp._widget_status.text(),
+          "tools page distinguishes auto-start-ready hidden widget")
+    check("下次启动也不会自动显示" in tp._widget_hide_btn.toolTip(),
+          "tools hide button explains persistent hide")
+    tp.close()
+    tp.deleteLater()
+
+
 def main():
     for fn in (test_widget_visibility, test_widget_hide_persists,
                test_widget_customization, test_widget_color_temp,
                test_drawer_scrolls_long_body, test_scheduler_target_sync,
                test_observation_enriched, test_page_crossfade,
                test_header_density, test_secondary_dialogs_construct,
-               test_app_lock_buttons):
+               test_app_lock_buttons, test_tools_widget_status):
         fn()
     print("ALL UI REGRESSION FIXTURES PASSED")
 
