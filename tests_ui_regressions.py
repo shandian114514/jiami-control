@@ -430,6 +430,14 @@ def test_tools_widget_status():
 
 def test_zoom_persistence():
     import grid_ui as G
+    n = A._normalize_cfg({"device_card_width": 300, "device_card_base": 300,
+                          "device_card_pct": 110})
+    check(n["device_card_width"] == 300 and n["device_card_pct"] == 110,
+          "config normalization keeps saved card zoom")
+    bad = A._normalize_cfg({"device_card_width": 9999,
+                            "device_card_base": -1, "device_card_pct": 9})
+    check(bad["device_card_width"] == 0 and bad["device_card_pct"] == 100,
+          "config normalization rejects bad card zoom")
     state, restore = _patch_cfg({
         "device_card_width": 300,
         "device_card_base": 300,

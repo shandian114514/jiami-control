@@ -668,6 +668,9 @@ def _load_cfg_raw() -> dict:
             "unprotect": data.get("unprotect") or [],
             "personalization": data.get("personalization") or {},
             "dashboard_style": data.get("dashboard_style", "classic"),
+            "device_card_width": data.get("device_card_width") or 0,
+            "device_card_base": data.get("device_card_base") or 0,
+            "device_card_pct": data.get("device_card_pct") or 100,
             "onboarding_version": int(data.get("onboarding_version") or 0)}
 
 
@@ -697,6 +700,7 @@ def _default_cfg():
         "win_geometry": [], "win_maximized": False, "shortcuts_enabled": True,
         "confirm_toggle": [], "onboarding_version": 0,
         "dashboard_style": "classic",
+        "device_card_width": 0, "device_card_base": 0, "device_card_pct": 100,
         "personalization": {"glow": True, "glow_size": 180,
                             "glow_alpha": 100, "glow_interval": 24,
                             "glow_color": "blue", "glow_soft": 100,
@@ -720,6 +724,15 @@ def _normalize_cfg(raw):
     base["dashboard_style"] = (base["dashboard_style"]
                                if base["dashboard_style"] in ("promo", "classic")
                                else "classic")
+    try:
+        _zw = int(base.get("device_card_width") or 0)
+        _zb = int(base.get("device_card_base") or 0)
+        _zp = int(base.get("device_card_pct") or 100)
+        if not (220 <= _zw <= 520 and 200 <= _zb <= 520 and 40 <= _zp <= 200):
+            _zw, _zb, _zp = 0, 0, 100
+    except Exception:
+        _zw, _zb, _zp = 0, 0, 100
+    base["device_card_width"], base["device_card_base"], base["device_card_pct"] = _zw, _zb, _zp
     base["scene_hotkeys"] = {str(k): _as_str(v) for k, v in _as_dict(base["scene_hotkeys"]).items()}
     base["gang_map"] = {str(k): _as_str(v) for k, v in _as_dict(base["gang_map"]).items()}
     base["bindings"] = {str(k): str(v) for k, v in _as_dict(base["bindings"]).items()}
