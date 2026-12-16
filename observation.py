@@ -914,13 +914,22 @@ class ObservationOverlay(QWidget):
             p.setFont(QFont("Microsoft YaHei UI", 9))
             p.drawText(QPointF(r.x() + 14, y + 6), "NO GROUPS / 暂无联动")
             y += 23
+        _lns = [x for x in (getattr(self, "_links", []) or [])
+                if isinstance(x, dict)]
         for i in range(min(4 if r.height() >= 560 else 2, max(0, groups))):
+            _ln = _lns[i] if i < len(_lns) else {}
+            _lname = str(_ln.get("name") or ("联动组 %02d" % (i + 1)))[:10]
+            try:
+                _lcnt = int(_ln.get("count") or 0)
+            except Exception:
+                _lcnt = 0
             p.setPen(QPen(TEXT))
             p.setFont(QFont("Microsoft YaHei UI", 9))
-            p.drawText(QPointF(r.x() + 14, y + 6), "联动组 %02d" % (i + 1))
+            p.drawText(QPointF(r.x() + 14, y + 6), _lname)
             p.setPen(QPen(GREEN))
             p.setFont(QFont("Consolas", 8))
-            p.drawText(QPointF(r.x() + 176, y + 6), "ACTIVE")
+            p.drawText(QPointF(r.x() + 176, y + 6),
+                       ("%d 台 · ACTIVE" % _lcnt) if _lcnt else "ACTIVE")
             y += 23
 
         # 房间矩阵：不只给一个数字，显示每个真实房间的在线/总数与用电负载。
@@ -952,6 +961,10 @@ class ObservationOverlay(QWidget):
                 p.setPen(QPen(GREEN if _onl else RED))
                 p.setFont(QFont("Consolas", 8))
                 p.drawText(QPointF(r.x() + 244, y + 6), "%d/%d" % (_onl, _cnt))
+                if _rw > 0.5:
+                    p.setPen(QPen(TEXT_DIM))
+                    p.setFont(QFont("Consolas", 7))
+                    p.drawText(QPointF(r.x() + 286, y + 6), "%.0fW" % _rw)
                 y += 22
         else:
             p.setPen(QPen(TEXT_HI))

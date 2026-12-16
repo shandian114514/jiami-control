@@ -4093,13 +4093,17 @@ class App:
             _links = []
             for _g in (getattr(self, "link_groups", []) or []):
                 _parts = []
+                _seen_dids = []
                 for _x in (_g or []):
                     _did = str(_x).split("|", 1)[0]
+                    if _did and _did not in _seen_dids:
+                        _seen_dids.append(_did)
                     _nm = _names.get(_did, "")
                     if _nm and _nm not in _parts:
                         _parts.append(_nm)
-                if _parts:
-                    _links.append({"name": _parts[0], "count": len(_parts),
+                if _seen_dids:
+                    _links.append({"name": _parts[0] if _parts else "联动组",
+                                   "count": len(_seen_dids),
                                    "members": _parts[:5]})
             try:
                 _sched = list((A.load_cfg().get("schedules") or []))
