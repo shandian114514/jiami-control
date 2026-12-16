@@ -826,6 +826,24 @@ def test_widget_enum_rows():
     wd.close(); wd.deleteLater(); app.processEvents()
 
 
+def test_widget_details_more_button():
+    item = {"kind": "device", "key": "d1", "name": "空调", "online": True,
+            "control": "power", "caps": {"has_power": True, "target_temp": True},
+            "props": {"on": True, "temp": 25}, "ranges": {"temp": [17, 30, 1]}}
+    w = DW.DesktopWidget([item])
+    got = []
+    w.itemOpen.connect(lambda *a: got.append(a))
+    w._show_details(item)
+    app.processEvents()
+    check(w._details is not None and w._details._more_btn.isVisible(),
+          "widget details exposes a full-control-panel button")
+    w._details._more_btn.click()
+    app.processEvents()
+    check(got == [("device", "d1", "空调")],
+          "widget details More button requests full control panel")
+    w.close(); w.deleteLater(); app.processEvents()
+
+
 def main():
     # 回归测试只能操作内存/临时配置，绝不能改用户的真实配置。这里加一道保险：
     # 内容有变化就恢复并让测试失败（防止某次漏恢复 patched load_cfg 又写回空配置）。
@@ -846,7 +864,8 @@ def main():
                test_about_entry_and_version,
                test_widget_controls_wired,
                test_widget_tile_click_routes,
-               test_widget_enum_brightness, test_widget_enum_rows):
+               test_widget_enum_brightness, test_widget_enum_rows,
+               test_widget_details_more_button):
         fn()
     try:
         _cfg_after = A.CFG_PATH.read_bytes() if A.CFG_PATH.exists() else None

@@ -134,6 +134,7 @@ class WidgetDetails(QDialog):
     brightnessSet = Signal(int)
     tempSet = Signal(float)
     colorTempSet = Signal(int)
+    moreRequested = Signal()
     def __init__(self):
         super().__init__(None)
         self.setWindowFlags(Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
@@ -280,11 +281,19 @@ class WidgetDetails(QDialog):
         _cl.addWidget(self._temp_row)
         self._lay.addWidget(self._ctl_box)
         self._ctl_box.hide()
+        self._more_btn = PushButton("打开完整控制面板…", self._card)
+        self._more_btn.setFixedHeight(28)
+        self._more_btn.clicked.connect(self._request_more)
+        self._lay.addWidget(self._more_btn)
         self._refresh_slider_styles()
         c = _palette()
         self._card.setStyleSheet(
             f"#wdCard{{background:{c['card']};border:1px solid {c['line']};border-radius:16px;}}")
         self._title.setStyleSheet(f"background:transparent;color:{c['text'].name()};font-size:16px;font-weight:700;")
+        self._more_btn.setStyleSheet(
+            "QPushButton{background:transparent;border:none;font-size:11px;"
+            f"color:{c['sub'].name()};padding:2px 0;}}"
+            f"QPushButton:hover{{color:{c['accent'].name()};}}")
         self._sub.setStyleSheet(f"background:transparent;color:{c['sub'].name()};font-size:11px;")
 
     def _accent(self):
@@ -712,6 +721,12 @@ class WidgetDetails(QDialog):
             % ("#E8590C" if self._on_state else self._accent().name()))
         self.powerSet.emit(self._on_state)
 
+    def _request_more(self):
+        try:
+            self.moreRequested.emit()
+        finally:
+            self.close()
+
     def _step_temp(self, delta):
         try:
             _cur = float(getattr(self, "_temp_state", 24.0))
@@ -864,6 +879,7 @@ class DesktopWidget(QWidget):
                     lambda v: self._emit_command("color_temp", int(v)))
                 self._details.tempSet.connect(
                     lambda v: self._emit_command("temp", float(v)))
+                self._details.moreRequested.connect(self._details_more)
                 self._details.finished.connect(lambda *_: self._details_closed())
             except Exception:
                 pass
@@ -879,6 +895,14 @@ class DesktopWidget(QWidget):
         it = dict(getattr(self._details, "_item", None) or {})
         self.itemPosition.emit(str(it.get("kind") or "device"),
                                str(it.get("key") or ""), int(value))
+
+    def _details_more(self):
+        it = dict(getattr(self._details, "_item", None) or {})
+        if not it:
+            return
+        self.itemOpen.emit(str(it.get("kind") or "device"),
+                           str(it.get("key") or ""),
+                           str(it.get("name") or ""))
 
     def _slot_count(self):
         return max(1, min(self.PAGE, len(self._items)))
