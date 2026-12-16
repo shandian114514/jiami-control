@@ -535,6 +535,28 @@ def test_device_float_config_roundtrip():
         shutil.rmtree(tmpdir, ignore_errors=True)
 
 
+def test_personalization_keys_persist():
+    """面板里每个可改选项都必须在 normalize 白名单内，不能保存后丢失。"""
+    from personalize_dialog import PersonalizeDialog
+    d = PersonalizeDialog({})
+    opts = d.options()
+    d.close()
+    d.deleteLater()
+    sample = dict(opts)
+    sample.update(widget_opacity=73, widget_lock=True, dnd_enabled=True,
+                  dnd_from=21, dnd_to=6, game_hide=False, cmd_click_close=False)
+    n = A._normalize_cfg({"personalization": sample})["personalization"]
+    missing = sorted((set(opts) - {"dashboard_style"}) - set(n))
+    check(not missing, "all personalization options survive normalization: %r" % missing)
+    for k in ("widget_opacity", "widget_lock", "dnd_enabled", "dnd_from",
+              "dnd_to", "game_hide", "cmd_click_close"):
+        check(n[k] == sample[k], "personalization value kept: " + k)
+    bad = A._normalize_cfg({"personalization": {
+        "widget_opacity": 9999, "dnd_from": -8, "dnd_to": 99}})["personalization"]
+    check(bad["widget_opacity"] == 100 and bad["dnd_from"] == 0 and bad["dnd_to"] == 23,
+          "personalization numeric fields are clamped")
+
+
 def main():
     for fn in (test_widget_visibility, test_widget_hide_persists,
                test_widget_customization, test_widget_color_temp,
@@ -543,7 +565,8 @@ def main():
                test_header_density, test_secondary_dialogs_construct,
                test_app_lock_buttons, test_tools_widget_status,
                test_zoom_persistence, test_zoom_config_roundtrip,
-               test_device_float_config_roundtrip):
+               test_device_float_config_roundtrip,
+               test_personalization_keys_persist):
         fn()
     print("ALL UI REGRESSION FIXTURES PASSED")
 

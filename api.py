@@ -814,6 +814,16 @@ def _normalize_cfg(raw):
         "auto_sync": bool(_p.get("auto_sync", True)),
         "sync_interval": _pi("sync_interval", 10, 10, 60),
         "flow": bool(_p.get("flow", True)),
+        # 以下全是个性化面板里可改、app 也会读的字段。之前漏在白名单外，
+        # 保存后下一次 load_cfg 就被丢掉（透明度、锁定、免打扰、全屏隐藏、
+        # 点击外部关闭口令台全部会失效）。这里按面板的 DEFAULTS 补齐。
+        "game_hide": bool(_p.get("game_hide", True)),
+        "widget_opacity": _pi("widget_opacity", 100, 55, 100),
+        "widget_lock": bool(_p.get("widget_lock", False)),
+        "dnd_enabled": bool(_p.get("dnd_enabled", False)),
+        "dnd_from": _pi("dnd_from", 22, 0, 23),
+        "dnd_to": _pi("dnd_to", 7, 0, 23),
+        "cmd_click_close": bool(_p.get("cmd_click_close", True)),
     }
     return base
 
