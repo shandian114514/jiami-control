@@ -7041,9 +7041,8 @@ class App:
         _wanted = _was
         if not _wanted:
             try:
-                _wi = A.load_cfg().get("widget_items") or {}
-                _wanted = bool(_wi.get("auto_start", False)
-                               and (_wi.get("devices") or _wi.get("scenes")))
+                # 与启动判断共用同一套解析（含字符串 "false" 之类的手改配置）。
+                _wanted = bool(self._widget_auto_start())
             except Exception:
                 _wanted = False
         if getattr(self, "_game_mode", False):
