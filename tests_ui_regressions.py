@@ -475,6 +475,29 @@ def test_zoom_persistence():
         restore()
 
 
+def test_zoom_config_roundtrip():
+    """走真实 save_cfg/load_cfg（临时文件），确认缩放键不是只在内存里通过。"""
+    import tempfile
+    import shutil
+    from pathlib import Path
+    old = A.CFG_PATH
+    tmpdir = tempfile.mkdtemp(prefix="jiami_zoom_test_")
+    A.CFG_PATH = Path(tmpdir) / "config.json"
+    try:
+        c = A.load_cfg()
+        c["device_card_width"] = 304
+        c["device_card_base"] = 300
+        c["device_card_pct"] = 101
+        check(A.save_cfg(c) is True, "zoom config temp save succeeds")
+        d = A.load_cfg()
+        check(d["device_card_width"] == 304 and d["device_card_base"] == 300
+              and d["device_card_pct"] == 101,
+              "zoom settings survive real config save/load roundtrip")
+    finally:
+        A.CFG_PATH = old
+        shutil.rmtree(tmpdir, ignore_errors=True)
+
+
 def main():
     for fn in (test_widget_visibility, test_widget_hide_persists,
                test_widget_customization, test_widget_color_temp,
@@ -482,7 +505,7 @@ def main():
                test_observation_enriched, test_page_crossfade,
                test_header_density, test_secondary_dialogs_construct,
                test_app_lock_buttons, test_tools_widget_status,
-               test_zoom_persistence):
+               test_zoom_persistence, test_zoom_config_roundtrip):
         fn()
     print("ALL UI REGRESSION FIXTURES PASSED")
 
