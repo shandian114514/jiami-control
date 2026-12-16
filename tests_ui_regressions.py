@@ -555,6 +555,24 @@ def test_personalization_keys_persist():
         "widget_opacity": 9999, "dnd_from": -8, "dnd_to": 99}})["personalization"]
     check(bad["widget_opacity"] == 100 and bad["dnd_from"] == 0 and bad["dnd_to"] == 23,
           "personalization numeric fields are clamped")
+    import tempfile
+    import shutil
+    from pathlib import Path
+    old = A.CFG_PATH
+    tmpdir = tempfile.mkdtemp(prefix="jiami_personal_test_")
+    A.CFG_PATH = Path(tmpdir) / "config.json"
+    try:
+        c = A.load_cfg()
+        c["personalization"].update(sample)
+        check(A.save_cfg(c) is True, "personalization temp save succeeds")
+        got = A.load_cfg()["personalization"]
+        for k in ("widget_opacity", "widget_lock", "dnd_enabled", "dnd_from",
+                  "dnd_to", "game_hide", "cmd_click_close"):
+            check(got.get(k) == sample[k],
+                  "personalization survives real save/load: " + k)
+    finally:
+        A.CFG_PATH = old
+        shutil.rmtree(tmpdir, ignore_errors=True)
 
 
 def main():
