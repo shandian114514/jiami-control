@@ -104,6 +104,28 @@ def _font(size, weight=QFont.Weight.Medium):
     return f
 
 
+# 与个性化里的光球/氛围同一套色名，避免两个设置面板各叫各的。
+# value = (浅色模式主色, 深色模式主色)
+WIDGET_ACCENTS = {
+    "blue": ("#2F6BFF", "#7BA7FF"),
+    "mint": ("#0D9488", "#5EEAD4"),
+    "violet": ("#7C3AED", "#C4B5FD"),
+    "amber": ("#C2710C", "#FCD34D"),
+    "rose": ("#DB2777", "#F9A8D4"),
+}
+
+
+def widget_accent(name, dark=None):
+    """挂件主题色；无效值回退雾蓝。"""
+    try:
+        pair = WIDGET_ACCENTS.get(str(name or "blue"), WIDGET_ACCENTS["blue"])
+        if dark is None:
+            dark = isDarkTheme()
+        return QColor(pair[1] if dark else pair[0])
+    except Exception:
+        return QColor("#2F6BFF")
+
+
 class WidgetDetails(QDialog):
     """挂件属性小窗：传感器/不可控设备显示实时读数，窗帘直接给滑杆。"""
 
@@ -111,6 +133,7 @@ class WidgetDetails(QDialog):
     powerSet = Signal(bool)
     brightnessSet = Signal(int)
     tempSet = Signal(float)
+    colorTempSet = Signal(int)
     def __init__(self):
         super().__init__(None)
         self.setWindowFlags(Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
@@ -118,10 +141,13 @@ class WidgetDetails(QDialog):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setFixedWidth(286)
         self._item = None
+        self._accent_key = "blue"
         self._temp_min, self._temp_max = 16.0, 30.0
         self._temp_step = 0.5
         self._bright_min, self._bright_max = 1, 100
         self._bright_step = 1
+        self._ct_min, self._ct_max = 2700, 6500
+        self._ct_step = 100
         self._pos_min, self._pos_max = 0, 100
         self._pos_step = 1
         self._activated = False
@@ -220,6 +246,25 @@ class WidgetDetails(QDialog):
             lambda v: self._slider_commit(self._bright, v, "brightness"))
         _br.addWidget(self._bright)
         _cl.addWidget(self._bright_row)
+        # 色温滑杆：只在设备真实支持 color-temperature 时显示。
+        self._ct_row = QWidget(self._ctl_box)
+        _cr = QVBoxLayout(self._ct_row)
+        _cr.setContentsMargins(0, 0, 0, 0); _cr.setSpacing(2)
+        self._ct_lbl = QLabel("色温 --K", self._ct_row)
+        self._ct_lbl.setStyleSheet("background:transparent;font-size:11.5px;")
+        _cr.addWidget(self._ct_lbl)
+        self._ct_slider = QSlider(Qt.Orientation.Horizontal, self._ct_row)
+        self._ct_slider.setRange(2700, 6500)
+        self._ct_slider.setSingleStep(100)
+        self._ct_slider.valueChanged.connect(
+            lambda v: self._ct_lbl.setText("色温 %dK" % int(v)))
+        self._ct_slider.sliderReleased.connect(
+            lambda: self.colorTempSet.emit(int(self._ct_slider.value())))
+        self._ct_slider.valueChanged.connect(
+            lambda v: self._slider_commit(self._ct_slider, v, "color_temp"))
+        _cr.addWidget(self._ct_slider)
+        _cl.addWidget(self._ct_row)
+        self._ct_row.hide()
         self._temp_row = QWidget(self._ctl_box)
         _tr = QHBoxLayout(self._temp_row)
         _tr.setContentsMargins(0, 0, 0, 0); _tr.setSpacing(6)
@@ -240,6 +285,21 @@ class WidgetDetails(QDialog):
         self._title.setStyleSheet(f"background:transparent;color:{c['text'].name()};font-size:16px;font-weight:700;")
         self._sub.setStyleSheet(f"background:transparent;color:{c['sub'].name()};font-size:11px;")
 
+    def _accent(self):
+        return widget_accent(getattr(self, "_accent_key", "blue"))
+
+    def set_accent(self, name):
+        self._accent_key = (str(name) if str(name) in WIDGET_ACCENTS else "blue")
+        try:
+            ac = self._accent()
+            self._badge.setStyleSheet(
+                f"background:rgba({ac.red()},{ac.green()},{ac.blue()},28);"
+                f"color:{ac.name()};border-radius:8px;font-size:11px;font-weight:700;")
+            if self._item is not None:
+                self.set_item(self._item)
+        except Exception:
+            pass
+
     def set_item(self, it, pos=None):
         # 鼠标离开启动的淡出可能还没结束；先停掉，否则它会在新内容显示后 close()
         try:
@@ -259,9 +319,10 @@ class WidgetDetails(QDialog):
         self._title.setText(_fm.elidedText(_name, Qt.TextElideMode.ElideRight, 178))
         self._title.setToolTip(_name)
         self._badge.setText(str(it.get("badge") or (it.get("name") or "设")[:1]))
+        _ac = self._accent()
         self._badge.setStyleSheet(
-            f"background:rgba(47,107,255,28);color:{c['accent'].name()};"
-            "border-radius:8px;font-size:11px;font-weight:700;")
+            f"background:rgba({_ac.red()},{_ac.green()},{_ac.blue()},28);"
+            f"color:{_ac.name()};border-radius:8px;font-size:11px;font-weight:700;")
         _onl_raw = it.get("online")
         try:
             _online = True if _onl_raw is None else _S.as_bool(_onl_raw)
@@ -300,6 +361,8 @@ class WidgetDetails(QDialog):
         self._temp_step = 0.5
         self._bright_min, self._bright_max = 1, 100
         self._bright_step = 1
+        self._ct_min, self._ct_max = 2700, 6500
+        self._ct_step = 100
         self._pos_min, self._pos_max = 0, 100
         self._pos_step = 1
         _ranges = dict(it.get("ranges") or {})
@@ -323,6 +386,12 @@ class WidgetDetails(QDialog):
                 if len(_ranges["position"]) >= 3:
                     self._pos_step = max(1, int(float(
                         _ranges["position"][2])))
+            if "color_temp" in _ranges:
+                self._ct_min = int(float(_ranges["color_temp"][0]))
+                self._ct_max = int(float(_ranges["color_temp"][1]))
+                if len(_ranges["color_temp"]) >= 3:
+                    self._ct_step = max(1, int(float(
+                        _ranges["color_temp"][2])))
         except Exception:
             pass
         if _control == "position":
@@ -348,7 +417,7 @@ class WidgetDetails(QDialog):
                 "QPushButton{background:%s;color:#FFFFFF;border:none;border-radius:8px;"
                 "font-size:12px;font-weight:600;}"
                 "QPushButton:disabled{background:#AEB8C8;color:#FFFFFF;}"
-                % ("#E8590C" if self._on_state else "#2F6BFF"))
+                % ("#E8590C" if self._on_state else self._accent().name()))
             _caps = dict(it.get("caps") or {})
             self._power_btn.setVisible(bool(_caps.get("has_power", True)))
             _bk = next((k for k in ("brightness", "brightness-level",
@@ -372,6 +441,31 @@ class WidgetDetails(QDialog):
                     self._bright.blockSignals(False)
                     self._bright_lbl.setText("亮度 %d%%" % max(
                         self._bright_min, min(self._bright_max, _bv)))
+            _ck = next((k for k in ("color_temperature", "color-temperature",
+                                    "color_temp", "color-temp")
+                        if props.get(k) is not None), None)
+            if "color_temp" in _caps:
+                _has_ct = bool(_caps.get("color_temp")) and _ck is not None
+            else:
+                _has_ct = _ck is not None
+            self._ct_row.setVisible(_has_ct)
+            if _has_ct:
+                try:
+                    _cv = int(float(props.get(_ck) or self._ct_min))
+                except Exception:
+                    _cv = self._ct_min
+                self._ct_min, self._ct_max = int(self._ct_min), int(self._ct_max)
+                if self._ct_max <= self._ct_min:
+                    self._ct_min, self._ct_max = 2700, 6500
+                if not self._ct_slider.isSliderDown():
+                    self._ct_slider.setRange(self._ct_min, self._ct_max)
+                    self._ct_slider.setSingleStep(self._ct_step)
+                    self._ct_slider.blockSignals(True)
+                    self._ct_slider.setValue(max(self._ct_min, min(
+                        self._ct_max, _cv)))
+                    self._ct_slider.blockSignals(False)
+                    self._ct_lbl.setText("色温 %dK" % max(
+                        self._ct_min, min(self._ct_max, _cv)))
             _tk = next((k for k in ("target_temperature", "target-temperature",
                                     "temperature", "temp")
                         if props.get(k) is not None), None)
@@ -499,6 +593,8 @@ class WidgetDetails(QDialog):
             return
         if kind == "position":
             self.positionSet.emit(int(value))
+        elif kind == "color_temp":
+            self.colorTempSet.emit(int(value))
         else:
             self.brightnessSet.emit(int(value))
 
@@ -517,7 +613,7 @@ class WidgetDetails(QDialog):
             "QPushButton{background:%s;color:#FFFFFF;border:none;border-radius:8px;"
             "font-size:12px;font-weight:600;}"
             "QPushButton:disabled{background:#AEB8C8;color:#FFFFFF;}"
-            % ("#E8590C" if self._on_state else "#2F6BFF"))
+            % ("#E8590C" if self._on_state else self._accent().name()))
         self.powerSet.emit(self._on_state)
 
     def _step_temp(self, delta):
@@ -571,6 +667,10 @@ class DesktopWidget(QWidget):
                             | Qt.WindowType.Tool)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setMouseTracking(True)
+        # 实例级尺寸，允许“紧凑 / 标准 / 宽敞”三种密度；类常量保持默认值兼容旧代码。
+        self.TILE_W = type(self).TILE_W
+        self.BAR_H = type(self).BAR_H
+        self.PAGE = type(self).PAGE
         self._items = []
         self._hover = -1
         self._expand = 1.0
@@ -610,6 +710,9 @@ class DesktopWidget(QWidget):
         self._hover_timer.setSingleShot(True)
         self._hover_timer.setInterval(160)
         self._hover_timer.timeout.connect(self._hover_expand_now)
+        self._accent_key = "blue"
+        self._glow = True
+        self._density = "standard"
         self._details = None
         self._details_open = False
         self._page = 0
@@ -652,11 +755,17 @@ class DesktopWidget(QWidget):
         if self._details is None:
             self._details = WidgetDetails()
             try:
+                self._details.set_accent(getattr(self, "_accent_key", "blue"))
+            except Exception:
+                pass
+            try:
                 self._details.positionSet.connect(self._pos_from_details)
                 self._details.powerSet.connect(
                     lambda v: self._emit_command("on", bool(v)))
                 self._details.brightnessSet.connect(
                     lambda v: self._emit_command("brightness", int(v)))
+                self._details.colorTempSet.connect(
+                    lambda v: self._emit_command("color_temp", int(v)))
                 self._details.tempSet.connect(
                     lambda v: self._emit_command("temp", float(v)))
                 self._details.finished.connect(lambda *_: self._details_closed())
@@ -691,6 +800,34 @@ class DesktopWidget(QWidget):
         # 两种展开方式互斥，旧配置两个都为 True 时以悬停为准
         if self._hover_expand and self._click_expand:
             self._click_expand = False
+        self._resize_to_items()
+        self.update()
+
+    def set_visual_opts(self, accent="blue", glow=True, density="standard"):
+        """主题色、柔光描边与密度（紧凑/标准/宽敞）。"""
+        self._accent_key = (str(accent or "blue")
+                            if str(accent or "blue") in WIDGET_ACCENTS else "blue")
+        self._glow = bool(glow)
+        try:
+            if self._details is not None:
+                self._details.set_accent(self._accent_key)
+        except Exception:
+            pass
+        _d = str(density or "standard")
+        if _d not in ("compact", "standard", "spacious"):
+            _d = "standard"
+        self._density = _d
+        self.TILE_W = {"compact": 148, "standard": 168,
+                       "spacious": 208}.get(_d, 168)
+        self.BAR_H = {"compact": 76, "standard": 84,
+                      "spacious": 96}.get(_d, 84)
+        self.PAGE = {"compact": 6, "standard": 5,
+                     "spacious": 4}.get(_d, 5)
+        try:
+            self._page = min(int(getattr(self, "_page", 0)),
+                             max(0, (len(self._items) + self.PAGE - 1) // self.PAGE - 1))
+        except Exception:
+            pass
         self._resize_to_items()
         self.update()
 
@@ -1287,6 +1424,8 @@ class DesktopWidget(QWidget):
     # ---------- 绘制 ----------
     def paintEvent(self, e):
         c = _palette()
+        accent = widget_accent(getattr(self, "_accent_key", "blue"))
+        c["accent"] = accent
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         r = QRectF(0, 0, self.width(), self.height())
@@ -1297,10 +1436,31 @@ class DesktopWidget(QWidget):
         g = QLinearGradient(r.topLeft(), r.bottomRight())
         g.setColorAt(0, c["bg1"]); g.setColorAt(1, c["bg2"])
         p.fillPath(path, g)
-        p.setPen(QPen(c["stroke"], 1))
+        # 柔光描边：只在挂件外轮廓压一圈低饱和主题色，不做满屏发光。
+        if getattr(self, "_glow", True):
+            _ring = QColor(accent)
+            _ring.setAlpha(150 if not isDarkTheme() else 168)
+            p.setPen(QPen(_ring, 1.25))
+        else:
+            p.setPen(QPen(c["stroke"], 1))
         p.drawPath(path)
+        # 顶部柔光高光，避免大色块显得平/死。
+        try:
+            p.save()
+            p.setClipPath(path)
+            _sheen = QLinearGradient(0, 0, 0, max(1.0, r.height() * 0.55))
+            _sheen.setColorAt(0.0, QColor(255, 255, 255, 24 if isDarkTheme() else 90))
+            _sheen.setColorAt(1.0, QColor(255, 255, 255, 0))
+            p.fillRect(QRectF(0, 0, r.width(), r.height() * 0.55), _sheen)
+            p.restore()
+        except Exception:
+            pass
 
         if self._collapsed:
+            # 收成小圆球时也保留主题色细环，并显示内容数量。
+            p.setPen(QPen(QColor(accent), 1.3))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawEllipse(r.center(), r.width() * 0.39, r.width() * 0.39)
             p.setPen(c["text"])
             p.setFont(_font(15, QFont.Weight.DemiBold))
             p.drawText(r, Qt.AlignmentFlag.AlignCenter, str(len(self._items)))
@@ -1330,7 +1490,7 @@ class DesktopWidget(QWidget):
                 _online = True
             badge = str(it.get("badge") or ("场" if kind == "scene" else "设"))
             br = QRectF(tr.left() + 11, tr.top() + (tr.height() - 30) / 2, 30, 30)
-            bgc = QColor(c["accent"] if kind == "scene" else c["good"])
+            bgc = QColor(accent)
             bgc.setAlpha(48 if on or kind == "scene" else 30)
             p.setBrush(bgc)
             p.drawRoundedRect(br, 10, 10)
@@ -1370,8 +1530,8 @@ class DesktopWidget(QWidget):
                 pill = QRectF(tr.right() - 34, tr.top() + (tr.height() - 16) / 2, 26, 16)
                 p.setPen(Qt.PenStyle.NoPen)
                 p.setBrush(QColor(c["accent"]
-                                  if (control == "position" or _no_pwr) else
-                                  (c["good"] if on else c["muted"])))
+                                  if (control == "position" or _no_pwr or on)
+                                  else c["muted"]))
                 p.drawRoundedRect(pill, 8, 8)
                 p.setPen(QColor("#FFFFFF"))
                 p.setFont(_font(9.5, QFont.Weight.DemiBold))
@@ -1868,6 +2028,57 @@ class WidgetManager(QDialog):
         _sec2.setStyleSheet(f"background:transparent;color:{c['text'].name()};"
                             "font-size:13px;font-weight:700;")
         v.addWidget(_sec2)
+        # 主题色 / 柔光：和个性化同一套色名，保存后立即应用到桌面挂件。
+        _color_row = QHBoxLayout()
+        _color_row.setContentsMargins(0, 0, 0, 0)
+        _color_lbl = QLabel("主题色", page)
+        _color_lbl.setStyleSheet(f"background:transparent;color:{c['text'].name()};"
+                                 "font-size:12px;")
+        _color_row.addWidget(_color_lbl, 1)
+        self.accent_combo = ComboBox(page)
+        for _label, _key in (("雾蓝", "blue"), ("薄荷", "mint"),
+                             ("紫罗兰", "violet"), ("琥珀", "amber"),
+                             ("玫瑰", "rose")):
+            self.accent_combo.addItem(_label, userData=_key)
+        try:
+            _ak = str(opts.get("accent") or "blue")
+            _ai = next((i for i in range(self.accent_combo.count())
+                        if self.accent_combo.itemData(i) == _ak), 0)
+            self.accent_combo.setCurrentIndex(_ai)
+        except Exception:
+            self.accent_combo.setCurrentIndex(0)
+        self.accent_combo.setFixedWidth(120)
+        self.accent_combo.currentIndexChanged.connect(
+            lambda _=0: self._update_selected())
+        _color_row.addWidget(self.accent_combo, 0)
+        v.addLayout(_color_row)
+        _dense_row = QHBoxLayout()
+        _dense_row.setContentsMargins(0, 0, 0, 0)
+        _dense_lbl = QLabel("挂件尺寸", page)
+        _dense_lbl.setStyleSheet(f"background:transparent;color:{c['text'].name()};"
+                                 "font-size:12px;")
+        _dense_row.addWidget(_dense_lbl, 1)
+        self.density_combo = ComboBox(page)
+        for _label, _key in (("紧凑", "compact"), ("标准", "standard"),
+                             ("宽敞", "spacious")):
+            self.density_combo.addItem(_label, userData=_key)
+        try:
+            _dk = str(opts.get("density") or "standard")
+            _di = next((i for i in range(self.density_combo.count())
+                        if self.density_combo.itemData(i) == _dk), 1)
+            self.density_combo.setCurrentIndex(_di)
+        except Exception:
+            self.density_combo.setCurrentIndex(1)
+        self.density_combo.setFixedWidth(120)
+        self.density_combo.currentIndexChanged.connect(
+            lambda _=0: self._update_selected())
+        _dense_row.addWidget(self.density_combo, 0)
+        v.addLayout(_dense_row)
+        self.glow_cb = CheckBox("柔和轮廓光", page)
+        self.glow_cb.setChecked(bool(opts.get("glow", True)))
+        self.glow_cb.setToolTip("沿挂件外轮廓画一圈低饱和主题色；关闭后是纯细边框")
+        self.glow_cb.setStyleSheet("font-size:12px;")
+        v.addWidget(self.glow_cb)
         self.vertical_cb = CheckBox("竖排（靠屏幕边缘时更紧凑）", page)
         self.vertical_cb.setChecked(bool(opts.get("vertical")))
         self.vertical_cb.toggled.connect(
@@ -1888,7 +2099,25 @@ class WidgetManager(QDialog):
                            "font-size:11px;")
         v.addWidget(hint)
         v.addStretch(1)
-        self.tabs.addTab(page, "外观")
+        # 外观项变多后，小屏/高缩放下整页会超出管理窗高度；放进滚动区，
+        # 保证最后几项和底部“保存”永远可见、可操作。
+        try:
+            from PySide6.QtWidgets import QScrollArea as _SA
+            _scroll = _SA(self)
+            _scroll.setWidgetResizable(True)
+            _scroll.setFrameShape(QFrame.Shape.NoFrame)
+            _scroll.setStyleSheet(
+                "QScrollArea{background:transparent;border:none;}"
+                "QScrollArea > QWidget > QWidget{background:transparent;}"
+                "QScrollBar:vertical{width:8px;background:transparent;margin:2px;}"
+                f"QScrollBar::handle:vertical{{background:{c['line']};"
+                "border-radius:4px;min-height:28px;}"
+                "QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical{height:0;}")
+            _scroll.viewport().setStyleSheet("background:transparent;")
+            _scroll.setWidget(page)
+            self.tabs.addTab(_scroll, "外观")
+        except Exception:
+            self.tabs.addTab(page, "外观")
 
     def _update_selected(self):
         try:
@@ -1951,6 +2180,16 @@ class WidgetManager(QDialog):
         menu.exec(self._float_btn.mapToGlobal(self._float_btn.rect().bottomLeft()))
 
     def result_data(self):
+        try:
+            _ak = str(self.accent_combo.itemData(self.accent_combo.currentIndex())
+                      or "blue")
+        except Exception:
+            _ak = "blue"
+        try:
+            _dk = str(self.density_combo.itemData(
+                self.density_combo.currentIndex()) or "standard")
+        except Exception:
+            _dk = "standard"
         return {"devices": sorted(self._selected_devices),
                 "make_card": bool(getattr(self, "_make_card_cb", None)
                                   and self._make_card_cb.isChecked()),
@@ -1962,4 +2201,7 @@ class WidgetManager(QDialog):
                                 else "hover"),
                 "hover_expand": self.hover_radio.isChecked(),
                 "click_expand": self.click_radio.isChecked(),
-                "game_hide": self.game_hide_cb.isChecked()}
+                "game_hide": self.game_hide_cb.isChecked(),
+                "accent": _ak,
+                "density": _dk,
+                "glow": self.glow_cb.isChecked()}

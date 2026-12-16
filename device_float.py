@@ -54,11 +54,21 @@ class DeviceFloatCard(QWidget):
         self._minus = QRectF(20, self.H - 44, 30, 28)
         self._plus = QRectF(142, self.H - 44, 30, 28)
         self._hover = None
+        self._accent_key = "blue"
         self.setToolTip("拖动移动 · 卡片内直接控制 · 右键移除")
 
     # ---------- 数据 ----------
     def set_item(self, item):
         self.item = dict(item or {})
+        self.update()
+
+    def set_accent(self, name):
+        """跟随桌面挂件的外观主题色。"""
+        try:
+            from desktop_widget import WIDGET_ACCENTS
+            self._accent_key = str(name) if str(name) in WIDGET_ACCENTS else "blue"
+        except Exception:
+            self._accent_key = "blue"
         self.update()
 
     def _prop(self):
@@ -125,7 +135,11 @@ class DeviceFloatCard(QWidget):
                       else QColor(15, 23, 42, 22), 1))
         p.drawPath(path)
 
-        accent = QColor("#6EA8FE" if dark else "#2563EB")
+        try:
+            from desktop_widget import widget_accent
+            accent = widget_accent(getattr(self, "_accent_key", "blue"), dark)
+        except Exception:
+            accent = QColor("#6EA8FE" if dark else "#2563EB")
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(accent)
         p.drawRoundedRect(QRectF(20, 20, 3, 18), 1.5, 1.5)
@@ -193,7 +207,7 @@ class DeviceFloatCard(QWidget):
         if not _online_now:
             _pc = QColor(255, 255, 255, 14) if dark else QColor(15, 23, 42, 8)
         else:
-            _pc = QColor("#1D4ED8" if on else QColor(255, 255, 255, 20))
+            _pc = QColor(accent if on else QColor(255, 255, 255, 20))
         p.setBrush(_pc)
         p.setPen(Qt.PenStyle.NoPen)
         p.drawRoundedRect(self._power, 13, 13)

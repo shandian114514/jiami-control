@@ -807,14 +807,16 @@ class App:
             log.debug("启动锁初始化失败", exc_info=True)
         try:
             cfgw = A.load_cfg().get("widget_items") or {}
-            # 老配置里 auto_start 默认是 False，升级后强制迁移一次，避免每次重开软件都要手动开挂件
-            if ((cfgw.get("devices") or cfgw.get("scenes"))
-                    and not cfgw.get("auto_start_migrated")):
-                cfgw["auto_start"] = True
+            # 挂件是否随软件启动，只认用户自己保存过的 auto_start。
+            # 旧版本会在升级后强制改成 True，导致用户明明关掉了、下次启动却又弹出来。
+            # 现在旧配置缺少这个键时按“关闭”迁移一次，绝不再把隐藏状态改回显示。
+            if (cfgw.get("devices") or cfgw.get("scenes")) \
+                    and "auto_start" not in cfgw:
+                cfgw["auto_start"] = False
                 cfgw["auto_start_migrated"] = True
                 _cc = A.load_cfg(); _cc["widget_items"] = cfgw; A.save_cfg(_cc)
-            # 选择过挂件内容就默认随软件启动；用户可在管理页取消
-            if cfgw.get("auto_start", True) and (cfgw.get("devices") or cfgw.get("scenes")):
+            # 默认关闭：只有用户明确勾选“启动软件时自动显示挂件”才自动出现。
+            if self._widget_auto_start():
                 QTimer.singleShot(1500, self._startup_widget)
         except Exception:
             pass
@@ -1132,7 +1134,8 @@ class App:
                         is_pinned=self.layout.is_pinned,
                         on_link=self._edit_link_group,
                         on_bind=self._bind_target,
-                        bind_label=self._bind_label)
+                        bind_label=self._bind_label,
+                        on_unprotect=self._unprotect_device)
             except Exception:
                 log.exception("卡片交互装载失败")
             self.win.page_devices.set_empty_placeholder(not devs)
@@ -3966,6 +3969,9 @@ class App:
                     "kind": str(A.bucket(_d) or "device"),
                     "temp": _v.get("temp"), "hum": _v.get("hum"),
                     "watt": _v.get("watt"),
+                    "battery": _v.get("battery"),
+                    "brightness": _v.get("brightness"),
+                    "position": _v.get("position"),
                 })
         except Exception:
             log.debug("观测节点构建失败", exc_info=True)
@@ -3984,6 +3990,7 @@ class App:
             all_devices=_all_nodes,
             scene_names=self._obs_scene_names(),
             group_count=len(self.link_groups or []),
+            obs_extra=self._obs_extra(_all_nodes),
         )
 
     def _obs_scene_names(self):
@@ -4022,6 +4029,100 @@ class App:
         except Exception:
             pass
         return n
+
+    def _obs_extra(self, nodes=None):
+        """观测终端扩展遥测：设备类型分布、房间矩阵、告警、联动与定时摘要。"""
+        try:
+            _labels = {
+                "light": "灯", "ac": "空调", "switch": "开关", "plug": "插座",
+                "curtain": "窗帘", "camera": "摄像头", "sensor": "传感器",
+                "router": "路由/网关", "lock": "门锁", "speaker": "音箱",
+                "watch": "手表", "scale": "体脂秤", "peephole": "猫眼",
+                "box": "其他", "other": "其他",
+            }
+            _types = {}
+            _rooms = {}
+            _cache = self.cache or {}
+            _rmap = getattr(self, "_room_map", {}) or {}
+            for _d in (self._devs or []):
+                _did = str(_d.get("did") or "")
+                if not _did:
+                    continue
+                try:
+                    _b = str(A.bucket(_d) or "other")
+                except Exception:
+                    _b = "other"
+                _t = _types.setdefault(
+                    _b, {"key": _b, "label": _labels.get(_b, _b),
+                         "count": 0, "online": 0})
+                _t["count"] += 1
+                _on = bool(A.is_online(_d))
+                if _on:
+                    _t["online"] += 1
+                _rn = str(_rmap.get(_did)
+                          or _d.get("_room") or _d.get("room") or "未分组")
+                _r = _rooms.setdefault(
+                    _rn, {"name": _rn, "count": 0, "online": 0, "watt": 0.0})
+                _r["count"] += 1
+                if _on:
+                    _r["online"] += 1
+                try:
+                    _w = (_cache.get(_did) or {}).get("watt")
+                    if _w is not None:
+                        _r["watt"] += float(_w)
+                except Exception:
+                    pass
+            _alerts = []
+            for _n in (nodes or []):
+                if not isinstance(_n, dict):
+                    continue
+                _nm = str(_n.get("name") or "设备")[:18]
+                if not _n.get("online"):
+                    _alerts.append({"name": _nm, "reason": "离线", "level": "bad"})
+                    continue
+                try:
+                    _bat = _n.get("battery")
+                    if _bat is not None and 0 <= float(_bat) < 20:
+                        _alerts.append({"name": _nm,
+                                        "reason": "电量 %d%%" % int(float(_bat)),
+                                        "level": "warn"})
+                except Exception:
+                    pass
+            _names = {str(_d.get("did") or ""):
+                      str(_d.get("name") or "设备") for _d in (self._devs or [])}
+            _links = []
+            for _g in (getattr(self, "link_groups", []) or []):
+                _parts = []
+                for _x in (_g or []):
+                    _did = str(_x).split("|", 1)[0]
+                    _nm = _names.get(_did, "")
+                    if _nm and _nm not in _parts:
+                        _parts.append(_nm)
+                if _parts:
+                    _links.append({"name": _parts[0], "count": len(_parts),
+                                   "members": _parts[:5]})
+            try:
+                _sched = list((A.load_cfg().get("schedules") or []))
+            except Exception:
+                _sched = []
+            try:
+                _next = str(self._next_schedule_text() or "")
+            except Exception:
+                _next = ""
+            return {
+                "type_stats": sorted(_types.values(),
+                                     key=lambda x: (-x["count"], x["label"])),
+                "room_stats": sorted(_rooms.values(),
+                                     key=lambda x: (-x["count"], x["name"]))[:10],
+                "alerts": _alerts[:12],
+                "links": _links[:8],
+                "schedule_count": len(_sched),
+                "schedule_next": _next,
+                "updated_at": int(__import__("time").time()),
+            }
+        except Exception:
+            log.debug("观测扩展遥测构建失败", exc_info=True)
+            return {}
 
     def _update_dashboard(self):
         try:
@@ -4069,6 +4170,9 @@ class App:
                     "kind": str(A.bucket(_d) or "device"),
                     "temp": _v.get("temp"), "hum": _v.get("hum"),
                     "watt": _v.get("watt"),
+                    "battery": _v.get("battery"),
+                    "brightness": _v.get("brightness"),
+                    "position": _v.get("position"),
                 })
         except Exception:
             log.debug("观测节点构建失败", exc_info=True)
@@ -4087,6 +4191,7 @@ class App:
             all_devices=_all_nodes,
             scene_names=self._obs_scene_names(),
             group_count=len(self.link_groups or []),
+            obs_extra=self._obs_extra(_all_nodes),
         )
 
     def _update_build_stats(self):
@@ -4457,10 +4562,17 @@ class App:
             if sid not in scenes:
                 scenes.append(sid)
             wi["scenes"] = scenes
+            # 用户明确“加入桌面挂件”，就把显示状态记下来，下次启动继续显示。
+            wi["auto_start"] = True
+            wi["auto_start_migrated"] = True
             cfg["widget_items"] = wi
             A.save_cfg(cfg)
             self._ensure_widget(True)
             self._refresh_widget()
+            try:
+                self._update_tools()
+            except Exception:
+                pass
             self._toast("已加入桌面挂件：" + str(scene.get("name") or "场景"))
         except Exception:
             log.debug("场景加入挂件失败", exc_info=True)
@@ -4780,7 +4892,12 @@ class App:
             from build_page import BuildPage
             dlg = QDialog(self.win)
             dlg.setWindowTitle("新建场景")
-            dlg.resize(1080, 700)
+            try:
+                _av = self.app.primaryScreen().availableGeometry()
+                dlg.resize(max(760, min(1080, _av.width() - 32)),
+                           max(480, min(700, _av.height() - 40)))
+            except Exception:
+                dlg.resize(1080, 700)
             lay = QVBoxLayout(dlg)
             lay.setContentsMargins(0, 0, 0, 0)
             page = BuildPage(dlg)
@@ -5075,6 +5192,7 @@ class App:
                         sub = "%d%%" % int(float(props.get("position")))
                     _pmap = (getattr(self.service, "PROPS", {}) or {}).get(key) or {}
                     for _rk, _pk in (("brightness", getattr(caps, "brightness", None)),
+                                     ("color_temp", getattr(caps, "color_temp", None)),
                                      ("temp", getattr(caps, "target_temp", None)),
                                      ("position", getattr(caps, "target_position", None))):
                         if not _pk:
@@ -5318,6 +5436,9 @@ class App:
                 bool(cfg.get("autohide", True)),
                 bool(cfg.get("hover_expand", True)),
                 bool(cfg.get("click_expand", False)))
+            self.widget.set_visual_opts(
+                cfg.get("accent") or "blue", bool(cfg.get("glow", True)),
+                cfg.get("density") or "standard")
             self._apply_widget_opacity(
                 (A.load_cfg().get("personalization") or {}))
             pos = A.load_cfg().get("widget_pos") or []
@@ -5439,7 +5560,14 @@ class App:
     def _hide_widget(self):
         if self.widget is not None:
             self.widget.hide()
-        # 用户主动隐藏 = 下次启动也不要自动弹出来
+        # 用户主动隐藏 = 下次启动也不要自动弹出来。
+        # 同时清掉“全屏结束/解锁后恢复”两类运行期快照里的挂件标志，
+        # 否则用户在游戏全屏或锁屏期间点了隐藏，恢复逻辑又把它放出来。
+        for _snap_name in ("_game_saved", "_game_pending_restore"):
+            _snap = getattr(self, _snap_name, None)
+            if isinstance(_snap, dict):
+                _snap["widget"] = False
+        self._widget_was_visible_before_lock = False
         try:
             cfg = A.load_cfg()
             wi = dict(cfg.get("widget_items") or {})
@@ -5471,6 +5599,19 @@ class App:
             self._update_tools()
         except Exception:
             pass
+
+    def _widget_auto_start(self):
+        """挂件是否被用户允许随软件自动出现（缺省关闭）。"""
+        try:
+            wi = A.load_cfg().get("widget_items") or {}
+            _v = wi.get("auto_start", False)
+            if isinstance(_v, str):
+                _on = _v.strip().lower() in ("1", "true", "on", "yes")
+            else:
+                _on = bool(_v)
+            return bool(_on and (wi.get("devices") or wi.get("scenes")))
+        except Exception:
+            return False
 
     def _manage_widget(self, focus_devices=False):
         if not self._guard_unlocked():
@@ -5539,10 +5680,25 @@ class App:
                         data.get("autohide", True),
                         data.get("hover_expand", True),
                         data.get("click_expand", False))
+                    self.widget.set_visual_opts(
+                        data.get("accent") or "blue",
+                        bool(data.get("glow", True)),
+                        data.get("density") or "standard")
+                # 单设备桌面卡也跟着同一主题色，不再只有控制小条变。
+                try:
+                    if getattr(self, "_device_card", None) is not None:
+                        self._device_card.set_accent(data.get("accent") or "blue")
+                except Exception:
+                    pass
                 if not (data.get("devices") or data.get("scenes")):
                     if self.widget is not None:
                         self.widget.hide()
                     self._toast("没有选择设备或场景，挂件已隐藏")
+                elif not data.get("auto_start", False):
+                    # “启动软件时自动显示挂件”没勾选时，保存后当前窗口也立即收起，
+                    # 不再出现“取消勾选了却还一直挂在桌面上”的反直觉行为。
+                    self._hide_widget()
+                    self._toast("设置已保存，挂件已收起（不会随软件自动显示）", ok=True)
                 else:
                     self._ensure_widget(True)
                     self._refresh_widget()
@@ -5616,6 +5772,11 @@ class App:
                 except Exception:
                     pass
             w = DeviceFloatCard(item, None)
+            try:
+                w.set_accent((A.load_cfg().get("widget_items") or {}).get(
+                    "accent") or "blue")
+            except Exception:
+                pass
             name = str(item.get("name") or "设备")
             w.powerRequested.connect(
                 lambda on, k=did, n=name: self._on_widget_item("device", k, n, on))
@@ -5705,7 +5866,9 @@ class App:
             return
         try:
             if self._widget_selected_items():
-                self._ensure_widget(True)
+                # 这是用户主动“打开挂件”的入口，记住显示意愿；
+                # 与工具页的「显示挂件」和「隐藏挂件」使用同一套状态。
+                self._show_widget_remember()
             else:
                 self._manage_widget(focus_devices=True)
         except Exception:
@@ -5980,6 +6143,9 @@ class App:
             if prop == "brightness":
                 real = str(getattr(caps, "brightness", "") or "brightness")
                 label = "%s：亮度 %d%%" % (name, int(value))
+            elif prop == "color_temp":
+                real = str(getattr(caps, "color_temp", "") or "color-temperature")
+                label = "%s：色温 %dK" % (name, int(value))
             else:
                 real = str(getattr(caps, "target_temp", "") or "target_temperature")
                 label = "%s：%.1f°C" % (name, float(value))
@@ -6710,6 +6876,7 @@ class App:
                           lock_mode=str(_lock.get("mode") or "launch"),
                           offline=sum(1 for d in self._devs if not A.is_online(d)),
                           auto_start=self._autostart_enabled(),
+                          widget_auto=self._widget_auto_start(),
                           shortcuts_enabled=bool((A.load_cfg().get("shortcuts_enabled", True))))
         except Exception:
             log.debug("工具页状态刷新失败", exc_info=True)
@@ -6728,7 +6895,7 @@ class App:
         menu.addAction("显示桌面挂件").triggered.connect(self._show_widget_remember)
         menu.addAction("管理挂件…").triggered.connect(self._manage_widget)
         menu.addAction("定时任务…").triggered.connect(self._open_schedules)
-        menu.addAction("隐藏挂件").triggered.connect(self._hide_widget)
+        menu.addAction("隐藏挂件（下次启动不显示）").triggered.connect(self._hide_widget)
         self._tray_dnd_action = menu.addAction("免打扰 30 分钟")
         self._tray_dnd_action.setCheckable(True)
         self._tray_dnd_action.triggered.connect(self._toggle_tray_dnd)
@@ -6868,7 +7035,7 @@ class App:
         if not _wanted:
             try:
                 _wi = A.load_cfg().get("widget_items") or {}
-                _wanted = bool(_wi.get("auto_start", True)
+                _wanted = bool(_wi.get("auto_start", False)
                                and (_wi.get("devices") or _wi.get("scenes")))
             except Exception:
                 _wanted = False

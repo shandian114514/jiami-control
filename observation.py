@@ -50,6 +50,11 @@ class ObservationOverlay(QWidget):
     closing = Signal()
     closed = Signal()
     MODES = ("空间 SPACE", "能源 ENERGY", "环境 CLIMATE")
+    KIND_CN = {"light": "灯", "ac": "空调", "switch": "开关", "plug": "插座",
+               "curtain": "窗帘", "camera": "摄像头", "sensor": "传感器",
+               "router": "路由/网关", "lock": "门锁", "speaker": "音箱",
+               "watch": "手表", "scale": "体脂秤", "peephole": "猫眼",
+               "box": "其他", "other": "其他"}
 
     def __init__(self):
         super().__init__(None)
@@ -69,6 +74,7 @@ class ObservationOverlay(QWidget):
         self._intro_t0 = 0.0
         self._spin = 0.0
         self._mode = 0
+        self._mode_switched_at = 0.0
         self._data = {}
         self._devices = []
         self._hover = -1
@@ -196,13 +202,28 @@ class ObservationOverlay(QWidget):
         self._devices = [n for n in (self._data.get("nodes") or [])
                          if isinstance(n, dict)]
         for _n in self._devices:
-            for _k in ("temp", "hum", "watt"):
+            for _k in ("temp", "hum", "watt", "battery"):
                 _v = _n.get(_k)
                 if _v is not None:
                     try:
-                        _n[_k] = float(_v)
+                        _n[_k] = float(_v) if not isinstance(_v, bool) else None
                     except Exception:
                         _n[_k] = None
+        # 扩展遥测（类型/房间/告警/联动/定时）——全部来自 App 的真实数据；
+        # 兼容旧测试或旧调用方只传基础字段的情况。
+        self._type_stats = [x for x in (self._data.get("type_stats") or [])
+                            if isinstance(x, dict)]
+        self._room_stats = [x for x in (self._data.get("room_stats") or [])
+                            if isinstance(x, dict)]
+        self._links = [x for x in (self._data.get("links") or [])
+                       if isinstance(x, dict)]
+        self._alerts = [x for x in (self._data.get("alerts") or [])
+                        if isinstance(x, dict)]
+        try:
+            self._schedule_count = int(self._data.get("schedule_count") or 0)
+        except Exception:
+            self._schedule_count = 0
+        self._schedule_next = str(self._data.get("schedule_next") or "")
         has_power = (self._data.get("has_power")
                      if self._data.get("has_power") is not None
                      else self._data.get("watt") is not None)
@@ -412,10 +433,21 @@ class ObservationOverlay(QWidget):
         if k == Qt.Key.Key_Escape:
             self._close()
         elif k in (Qt.Key.Key_1, Qt.Key.Key_2, Qt.Key.Key_3):
-            self._mode = int(k) - int(Qt.Key.Key_1)
-            self.update()
+            self._set_mode(int(k) - int(Qt.Key.Key_1))
         else:
             super().keyPressEvent(e)
+
+    def _set_mode(self, mode):
+        """切换观测模式：值立即生效，绘制层用一次短促的扫描淡入衔接。"""
+        try:
+            i = max(0, min(len(self.MODES) - 1, int(mode)))
+        except Exception:
+            return
+        if i == getattr(self, "_mode", -1):
+            return
+        self._mode = i
+        self._mode_switched_at = time.time()
+        self.update()
 
     # ---------- 投影 ----------
     def _view_rect(self):
@@ -517,13 +549,11 @@ class ObservationOverlay(QWidget):
             pos = e.position()
             for i, r in self._tab_rects():
                 if r.contains(pos):
-                    self._mode = i
-                    self.update()
+                    self._set_mode(i)
                     return
             for rect, mode in self._panel_mode_hits:
                 if rect.contains(pos):
-                    self._mode = mode
-                    self.update()
+                    self._set_mode(mode)
                     return
             for rect, idx in self._event_hits:
                 if rect.contains(pos):
@@ -774,7 +804,7 @@ class ObservationOverlay(QWidget):
         self._panel(p, r, "DEVICE REGISTRY / 设备台账", GREEN)
         p.setFont(QFont("Consolas", 8))
         p.setPen(QPen(TEXT_DIM))
-        p.drawText(QPointF(r.x() + 10, r.y() + 40), "#   NAME          STATUS   TEMP")
+        p.drawText(QPointF(r.x() + 10, r.y() + 40), "#  NAME        LINK  TEMP   LOAD")
         y0 = r.y() + 58
         lh = 20
         max_rows = int((r.height() - 70) / lh)
@@ -798,10 +828,18 @@ class ObservationOverlay(QWidget):
             p.drawText(QPointF(r.x() + 40, y), nm)
             p.setPen(QPen(GREEN if on else RED))
             p.setFont(QFont("Consolas", 8))
-            p.drawText(QPointF(r.x() + 190, y), "ON" if on else "OFF")
+            p.drawText(QPointF(r.x() + 184, y), "ON" if on else "OFF")
             p.setPen(QPen(TEXT if on else TEXT_DIM))
-            t = "--" if d.get("temp") is None else "%.0f" % float(d["temp"])
-            p.drawText(QPointF(r.x() + 240, y), t)
+            try:
+                _t = "--" if d.get("temp") is None else "%.1f" % float(d["temp"])
+            except Exception:
+                _t = "--"
+            try:
+                _w = "--" if d.get("watt") is None else "%.0fW" % float(d["watt"])
+            except Exception:
+                _w = "--"
+            p.drawText(QPointF(r.x() + 230, y), _t[:5])
+            p.drawText(QPointF(r.x() + 272, y), _w[:5])
         if len(self._devices) > max_rows:
             p.setPen(QPen(TEXT_DIM))
             p.setFont(QFont("Consolas", 8))
@@ -837,7 +875,7 @@ class ObservationOverlay(QWidget):
         p.setFont(QFont("Consolas", 8, QFont.Weight.Bold))
         p.drawText(QPointF(r.x() + 10, y), "SCENES / 场景  (%d)" % scenes)
         y += 20
-        n = min(5, len(names))
+        n = min(5 if r.height() >= 560 else 3, len(names))
         self._scene_hits = []
         if not names:
             p.setPen(QPen(TEXT_DIM))
@@ -876,7 +914,7 @@ class ObservationOverlay(QWidget):
             p.setFont(QFont("Microsoft YaHei UI", 9))
             p.drawText(QPointF(r.x() + 14, y + 6), "NO GROUPS / 暂无联动")
             y += 23
-        for i in range(min(4, max(0, groups))):
+        for i in range(min(4 if r.height() >= 560 else 2, max(0, groups))):
             p.setPen(QPen(TEXT))
             p.setFont(QFont("Microsoft YaHei UI", 9))
             p.drawText(QPointF(r.x() + 14, y + 6), "联动组 %02d" % (i + 1))
@@ -885,29 +923,71 @@ class ObservationOverlay(QWidget):
             p.drawText(QPointF(r.x() + 176, y + 6), "ACTIVE")
             y += 23
 
-        # 房间
+        # 房间矩阵：不只给一个数字，显示每个真实房间的在线/总数与用电负载。
+        _rs = [x for x in (getattr(self, "_room_stats", []) or [])
+               if isinstance(x, dict)]
         y += 10
         p.setPen(QPen(TEXT_DIM))
         p.setFont(QFont("Consolas", 8, QFont.Weight.Bold))
-        p.drawText(QPointF(r.x() + 10, y), "ROOMS / 房间")
-        p.setPen(QPen(TEXT_HI))
-        p.setFont(QFont("Consolas", 16, QFont.Weight.Bold))
-        p.drawText(QPointF(r.x() + 14, y + 26), "%d" % rooms)
-        p.setPen(QPen(TEXT_DIM))
-        p.setFont(QFont("Consolas", 8))
-        p.drawText(QPointF(r.x() + 74, y + 26), "间")
+        p.drawText(QPointF(r.x() + 10, y), "ROOM MATRIX / 房间矩阵  (%d)" % rooms)
+        y += 18
+        if _rs:
+            _max_rooms = 4 if r.height() >= 600 else 2
+            for _rm in _rs[:_max_rooms]:
+                if y > r.bottom() - 94:
+                    break
+                _nm = str(_rm.get("name") or "未分组")[:10]
+                try:
+                    _cnt = max(0, int(_rm.get("count") or 0))
+                    _onl = max(0, min(_cnt, int(_rm.get("online") or 0)))
+                    _rw = float(_rm.get("watt") or 0.0)
+                except Exception:
+                    _cnt, _onl, _rw = 0, 0, 0.0
+                p.setPen(QPen(TEXT))
+                p.setFont(QFont("Microsoft YaHei UI", 9))
+                p.drawText(QPointF(r.x() + 14, y + 6), _nm)
+                _ratio = (_onl / _cnt) if _cnt else 0.0
+                self._bar(p, r.x() + 140, y - 3, max(48, int(r.width()) - 230),
+                          7, _ratio, GREEN if _onl else RED)
+                p.setPen(QPen(GREEN if _onl else RED))
+                p.setFont(QFont("Consolas", 8))
+                p.drawText(QPointF(r.x() + 244, y + 6), "%d/%d" % (_onl, _cnt))
+                y += 22
+        else:
+            p.setPen(QPen(TEXT_HI))
+            p.setFont(QFont("Consolas", 16, QFont.Weight.Bold))
+            p.drawText(QPointF(r.x() + 14, y + 8), "%d" % rooms)
+            p.setPen(QPen(TEXT_DIM))
+            p.setFont(QFont("Consolas", 8))
+            p.drawText(QPointF(r.x() + 58, y + 8), "间 · 暂无房间节点明细")
+            y += 24
 
-        # 告警
+        # 告警：只使用真实离线/低电量数据，不再画“LINK 12ms / MAP 97%”这类假遥测。
         offline = max(0, int(self._data.get("devices") or 0)
                       - int(self._data.get("online") or 0))
         p.setPen(QPen(RED if offline else GREEN))
         p.setFont(QFont("Consolas", 9, QFont.Weight.Bold))
         p.drawText(QPointF(r.x() + 10, r.bottom() - 40),
                    "ALERT  %02d  %s" % (offline, "OFFLINE" if offline else "NOMINAL"))
-        p.setPen(QPen(TEXT_DIM))
+        _alerts = [a for a in (getattr(self, "_alerts", []) or [])
+                   if isinstance(a, dict)]
+        if _alerts:
+            _a0 = _alerts[0]
+            p.setPen(QPen(RED if _a0.get("level") == "bad" else AMBER))
+            _line = "! %s  %s" % (str(_a0.get("name") or "")[:10],
+                                  str(_a0.get("reason") or "")[:10])
+        elif int(getattr(self, "_schedule_count", 0) or 0) > 0:
+            p.setPen(QPen(BLUE))
+            _line = "NEXT  %s  ·  %d 项定时" % (
+                (getattr(self, "_schedule_next", "") or "--")[:10],
+                int(getattr(self, "_schedule_count", 0) or 0))
+        else:
+            p.setPen(QPen(TEXT_DIM))
+            _line = "TYPES %02d   SENSORS %02d   TIMELINE LOCAL" % (
+                len(getattr(self, "_type_stats", []) or []),
+                int(self._data.get("sensors") or 0))
         p.setFont(QFont("Consolas", 7))
-        p.drawText(QPointF(r.x() + 10, r.bottom() - 20),
-                   "LINK 12ms   MAP STABLE   %.0f%%" % (96 + 3 * math.sin(self._phase)))
+        p.drawText(QPointF(r.x() + 10, r.bottom() - 20), _line)
 
     # ---------- 中央 ----------
     def _paint_viewport_frame(self, p, W, H, intro):
@@ -952,7 +1032,7 @@ class ObservationOverlay(QWidget):
         # 选中详情卡（仅空间模式有节点可选）
         if self._mode == 0 and 0 <= self._selected < len(self._devices):
             d = self._devices[self._selected]
-            cr = QRectF(r.x() + 14, r.bottom() - 104, 260, 88)
+            cr = QRectF(r.x() + 14, r.bottom() - 116, 260, 100)
             p.setPen(QPen(QColor(70, 140, 100, 200), 1))
             p.setBrush(QColor(6, 14, 10, 235))
             p.drawRoundedRect(cr, 4, 4)
@@ -967,16 +1047,37 @@ class ObservationOverlay(QWidget):
             p.setPen(QPen(TEXT_DIM))
             p.setFont(QFont("Consolas", 8))
             p.drawText(QPointF(cr.x() + 84, cr.y() + 40),
-                       str(d.get("kind") or "device"))
+                       self.KIND_CN.get(str(d.get("kind") or ""),
+                                        str(d.get("kind") or "设备")))
             t = "--" if d.get("temp") is None else "%.1f°C" % float(d["temp"])
             h = "--" if d.get("hum") is None else "%.0f%%" % float(d["hum"])
             w = "--" if d.get("watt") is None else "%.0fW" % float(d["watt"])
             p.setPen(QPen(TEXT))
             p.drawText(QPointF(cr.x() + 12, cr.y() + 60),
                        "TEMP %s   HUM %s   LOAD %s" % (t, h, w))
+            _extra = []
+            try:
+                if d.get("battery") is not None:
+                    _extra.append("BATT %.0f%%" % float(d["battery"]))
+            except Exception:
+                pass
+            try:
+                if d.get("brightness") is not None:
+                    _extra.append("BRIGHT %.0f%%" % float(d["brightness"]))
+            except Exception:
+                pass
+            try:
+                if d.get("position") is not None:
+                    _extra.append("POS %.0f%%" % float(d["position"]))
+            except Exception:
+                pass
+            if _extra:
+                p.setPen(QPen(TEXT_DIM))
+                p.drawText(QPointF(cr.x() + 12, cr.y() + 77),
+                           "   ".join(_extra[:3]))
             p.setPen(QPen(TEXT_DIM))
             p.setFont(QFont("Consolas", 7))
-            p.drawText(QPointF(cr.x() + 12, cr.y() + 78), "READ ONLY / 不提供控制")
+            p.drawText(QPointF(cr.x() + 12, cr.y() + 93), "READ ONLY / 不提供控制")
 
     def _paint_mode_view(self, p, r, intro):
         """能源/环境模式的中央大图，不再复用空间节点球。"""
@@ -1201,6 +1302,24 @@ class ObservationOverlay(QWidget):
         for i, nm in enumerate(off):
             p.drawText(QPointF(r.x() + 14, r.y() + 172 + i * 17),
                        "· %s" % str(nm)[:12])
+        # 宽屏时右侧补一列真实品类构成（在线/总数），窄屏自动隐藏避免重叠。
+        _ts = [x for x in (getattr(self, "_type_stats", []) or [])
+               if isinstance(x, dict)]
+        if _ts and r.width() >= 330:
+            _tx = r.x() + r.width() * 0.56
+            p.setPen(QPen(TEXT_DIM))
+            p.setFont(QFont("Consolas", 8, QFont.Weight.Bold))
+            p.drawText(QPointF(_tx, r.y() + 152), "TYPE MIX / 品类")
+            p.setFont(QFont("Microsoft YaHei UI", 8))
+            for i, _t in enumerate(_ts[:4]):
+                try:
+                    _txt = "%s  %d/%d" % (
+                        str(_t.get("label") or "其他")[:5],
+                        int(_t.get("online") or 0), int(_t.get("count") or 0))
+                except Exception:
+                    continue
+                p.setPen(QPen(TEXT))
+                p.drawText(QPointF(_tx, r.y() + 172 + i * 17), _txt)
 
     @staticmethod
     def _stats_line(vals, unit):
@@ -1420,6 +1539,35 @@ class ObservationOverlay(QWidget):
                 p.drawText(QPointF(r.x() + 238, y + 6),
                            "%d W" % round(float(it.get("watt") or 0)))
                 y += 24
+            # 按品类聚合当前功率（只汇总真实 watt），一眼看出哪类设备在耗电。
+            _agg = {}
+            for _d in self._devices:
+                try:
+                    _w = _d.get("watt")
+                    if _w is None or float(_w) <= 0:
+                        continue
+                    _lbl = self.KIND_CN.get(str(_d.get("kind") or ""), "其他")
+                    _agg[_lbl] = _agg.get(_lbl, 0.0) + float(_w)
+                except Exception:
+                    continue
+            if _agg and y < r.bottom() - 80:
+                p.setPen(QPen(TEXT_DIM))
+                p.setFont(QFont("Consolas", 8, QFont.Weight.Bold))
+                p.drawText(QPointF(r.x() + 14, y + 10), "LOAD BY TYPE / 品类负载")
+                y += 26
+                _mx = max(_agg.values()) or 1.0
+                for _lbl, _w in sorted(_agg.items(), key=lambda kv: -kv[1])[:4]:
+                    if y > r.bottom() - 28:
+                        break
+                    p.setPen(QPen(TEXT))
+                    p.setFont(QFont("Microsoft YaHei UI", 9))
+                    p.drawText(QPointF(r.x() + 14, y + 6), _lbl[:6])
+                    self._bar(p, r.x() + 82, y - 3, max(40.0, r.width() - 182),
+                              7, _w / _mx, AMBER)
+                    p.setPen(QPen(AMBER))
+                    p.setFont(QFont("Consolas", 8))
+                    p.drawText(QPointF(r.x() + 238, y + 6), "%d W" % round(_w))
+                    y += 22
             return
         self._panel(p, r, "CLIMATE SUMMARY / 环境概览", BLUE)
         temp = self._data.get("temp")
@@ -1436,6 +1584,24 @@ class ObservationOverlay(QWidget):
             p.setFont(QFont("Consolas", 21, QFont.Weight.Bold))
             p.drawText(QPointF(r.x() + 14, y + 26), val)
             y += 58
+        _comfort = "--"
+        if temp is not None and hum is not None:
+            _tv, _hv = float(temp), float(hum)
+            if _tv >= 28:
+                _comfort = "偏热"
+            elif _tv <= 18:
+                _comfort = "偏凉"
+            elif _hv < 30:
+                _comfort = "干燥"
+            elif _hv > 70:
+                _comfort = "偏湿"
+            else:
+                _comfort = "舒适"
+        p.setPen(QPen(TEXT_DIM))
+        p.setFont(QFont("Consolas", 8))
+        p.drawText(QPointF(r.x() + 14, y + 4),
+                   "COMFORT  " + _comfort)
+        y += 24
         p.setPen(QPen(TEXT_DIM))
         p.setFont(QFont("Consolas", 8, QFont.Weight.Bold))
         p.drawText(QPointF(r.x() + 14, y + 8), "SENSOR NODES / 传感器")
@@ -1651,5 +1817,21 @@ class ObservationOverlay(QWidget):
             p.setPen(QPen(GREEN if d.get("online") else RED))
             p.setFont(_tf)
             p.drawText(tr, Qt.AlignmentFlag.AlignCenter, txt)
+        # 切换 SPACE / ENERGY / CLIMATE 时叠一层短促的扫描淡入，
+        # 避免整屏信息硬切；只画一个半透明矩形，不重建缓存、不拖帧。
+        try:
+            _age = time.time() - float(getattr(self, "_mode_switched_at", 0.0) or 0.0)
+            if 0.0 <= _age < 0.22:
+                _u = 1.0 - _age / 0.22
+                _a = int(150 * _u * _u)
+                p.fillRect(self.rect(), QColor(4, 8, 6, _a))
+                _sy = 40 + (H - 80) * (1.0 - _u)
+                _sg = QLinearGradient(0, _sy - 22, 0, _sy + 22)
+                _sg.setColorAt(0.0, QColor(110, 235, 150, 0))
+                _sg.setColorAt(0.5, QColor(110, 235, 150, int(90 * _u)))
+                _sg.setColorAt(1.0, QColor(110, 235, 150, 0))
+                p.fillRect(QRectF(0, _sy - 22, W, 44), _sg)
+        except Exception:
+            pass
         self._paint_intro(p, W, H, intro)
         p.end()

@@ -69,28 +69,41 @@ class SlideDrawer(QWidget):
         outer.setSpacing(0)
 
         head = QWidget(self)
-        head.setFixedHeight(TOP)
+        head.setFixedHeight(TOP + 6)
         hl = QHBoxLayout(head)
-        hl.setContentsMargins(22, 10, 16, 10)
+        hl.setContentsMargins(20, 10, 16, 10)
+        hl.setSpacing(12)
+        _accent_bar = QWidget(head)
+        _accent_bar.setFixedSize(4, 30)
+        _accent_bar.setStyleSheet(
+            "background:%s;border-radius:2px;" %
+            ("#60A5FA" if isDarkTheme() else "#1D4ED8"))
+        hl.addWidget(_accent_bar, 0, Qt.AlignmentFlag.AlignVCenter)
         box = QVBoxLayout()
-        box.setSpacing(0)
+        box.setSpacing(1)
         self.title = BodyLabel(title, head)
         self.title.setStyleSheet(
             f"background:transparent;color:{self._fg};"
-            f"font-family:'{FONT}';font-size:17px;font-weight:700;")
+            f"font-family:'{FONT}';font-size:18px;font-weight:700;")
         box.addWidget(self.title)
         if subtitle:
             sub = BodyLabel(subtitle, head)
+            sub.setToolTip(subtitle)
             sub.setStyleSheet(
                 f"background:transparent;"
-                f"color:{'#9CA3AF' if isDarkTheme() else '#6B7280'};"
-                f"font-family:'{FONT}';font-size:11px;")
+                f"color:{'#94A3B8' if isDarkTheme() else '#64748B'};"
+                f"font-family:'{FONT}';font-size:11.5px;")
             box.addWidget(sub)
         hl.addLayout(box, 1)
         self.close_btn = PushButton("✕", head)
-        self.close_btn.setFixedSize(28, 28)
+        self.close_btn.setFixedSize(30, 30)
+        self.close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.close_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.close_btn.setStyleSheet(
-            "PushButton{border:none;background:transparent;font-size:15px;}")
+            "PushButton{border:none;background:transparent;border-radius:9px;"
+            "font-size:15px;color:%s;}"
+            "PushButton:hover{background:rgba(128,128,128,34);color:%s;}"
+            % ("#94A3B8" if isDarkTheme() else "#64748B", self._fg))
         self.close_btn.clicked.connect(self.close_drawer)
         hl.addWidget(self.close_btn, 0, Qt.AlignmentFlag.AlignVCenter)
         outer.addWidget(head)
@@ -102,7 +115,32 @@ class SlideDrawer(QWidget):
         outer.addWidget(line)
 
         self.body = content_factory(self)
-        outer.addWidget(self.body, 1)
+        # 二级面板在内容较多（多键开关/空调档位/窄窗口）时以前会直接超出抽屉高度被裁掉，
+        # 底部控件看不到还点不到。现在用透明可滚动容器包起来，内容正常时不出现滚动条。
+        try:
+            from PySide6.QtWidgets import QScrollArea as _QSA
+            _scroll = _QSA(self)
+            _scroll.setWidgetResizable(True)
+            _scroll.setFrameShape(_QSA.Shape.NoFrame)
+            _scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            _scroll.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+            _scroll.viewport().setAutoFillBackground(False)
+            _scroll.setStyleSheet(
+                "QScrollArea{background:transparent;border:none;}"
+                "QScrollArea > QWidget > QWidget{background:transparent;}"
+                "QScrollBar:vertical{width:8px;background:transparent;margin:2px 1px;}"
+                "QScrollBar::handle:vertical{background:%s;border-radius:3px;min-height:28px;}"
+                "QScrollBar::handle:vertical:hover{background:%s;}"
+                "QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical{height:0;}"
+                "QScrollBar::add-page:vertical,QScrollBar::sub-page:vertical{background:transparent;}"
+                % ("#475569" if isDarkTheme() else "#CBD5E1",
+                   "#64748B" if isDarkTheme() else "#94A3B8"))
+            _scroll.setWidget(self.body)
+            self.scroll = _scroll
+            outer.addWidget(_scroll, 1)
+        except Exception:
+            # 极端环境下退回直接嵌入，功能优先
+            outer.addWidget(self.body, 1)
 
         # 并行动画组：抽屉位移 + 遮罩透明度
         self._group = QParallelAnimationGroup(self)
@@ -135,9 +173,10 @@ class SlideDrawer(QWidget):
             need = self.body.sizeHint().height() + TOP + 18
         except Exception:
             need = avail
-        # 面板至少占窗口 58%，不要缩成右上角一块小白板
-        min_h = int(ph * 0.58)
-        return max(240, min(max(need, min_h), avail))
+        # 内容多长就多高（上限是窗口高度），不再一律拉到 58% 留一大片空白；
+        # 太短的只读详情面板也保持一个体面的最小高度。
+        min_h = min(520, int(ph * 0.46))
+        return max(280, min(max(need, min_h), avail))
 
     def _end_rect(self):
         p = self.parent()

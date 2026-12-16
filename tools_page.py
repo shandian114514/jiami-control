@@ -439,10 +439,10 @@ class GuideCard(QFrame):
             ("空间 / 能源 / 环境", "观测顶栏切换：空间看节点球，能源看功率大图/耗电排行，环境看温湿度大图/传感器列表"),
             ("游戏 / 全屏", "检测到全屏游戏或视频时自动收起挂件、刷新降频、屏蔽提示；退出全屏后恢复，不抢前台"),
             ("免打扰", "个性化 > 声音可设时段；托盘「免打扰 30 分钟」临时静音；只静音成功提示，失败仍显示"),
-            ("挂件启动", "默认以小圆球出现；右键隐藏后下次启动不再自动弹；从托盘/工具页显示会记住"),
-            ("挂件二级菜单", "点挂件里的设备正文，直接弹开关/亮度/温度；窗帘弹开合滑杆，不再跳主窗；挂件随软件启动"),
-            ("挂件自定义", "个性化 > 界面：透明度 55–100%、锁定位置；锁定后拖动不会误开关设备"),
-            ("语音即时识别", "Shift+Q 唤出口令台直接说话，边识别边把文字填进输入框，说完自动纠正/执行"),
+            ("挂件启动", "挂件默认不自动出现；在挂件管理里勾选「启动软件时自动显示挂件」才会随软件启动；点隐藏后下次启动不再弹出来"),
+            ("挂件二级菜单", "点挂件里的设备正文，直接弹开关/亮度/色温/温度；窗帘弹开合滑杆，不再跳主窗；显示状态会被记住"),
+            ("挂件自定义", "挂件管理 > 外观：雾蓝/薄荷/紫罗兰/琥珀/玫瑰主题色、柔和轮廓光、紧凑/标准/宽敞三种尺寸；个性化可调透明度 55–100%、锁定位置"),
+            ("语音即时识别", "Shift+Q 唤出口令台直接说话，边识别边把文字填进输入框，说完自动纠正并选中；按 Enter 确认后才执行"),
             ("口令台点击外部关闭", "个性化 > 界面可开关；开启后点其他窗口会 150ms 淡出关闭"),
             ("隐藏与特殊入口", "设备页「已隐藏 N」恢复隐藏设备；工具页有离线诊断、赞助支持、关于；应用锁与只读模式在工具页"),
             ("功能演示", "工具页 > 使用指南 > 看演示：真实界面、观测、游戏模式、免打扰、隐藏入口"),
@@ -686,7 +686,7 @@ class ToolsPage(QWidget):
         # 挂件
         self.widget_card = ToolCard(
             FluentIcon.APPLICATION, "桌面挂件",
-            "不打开主窗口也能开关设备、执行场景；管理页可加设备控制小条或单设备悬浮卡。",
+            "不打开主窗口也能开关设备、执行场景；可加设备控制小条、单设备悬浮卡或装饰小部件。显示/隐藏会被记住，收起后下次启动不会再自己弹出来。",
             body)
         self._widget_status = self.widget_card.add_status("未显示")
         self._widget_show_btn = self.widget_card.add_button(
@@ -809,8 +809,8 @@ class ToolsPage(QWidget):
         self.lock_switch.checkedChanged.connect(self.lockToggled.emit)
         self.lock_card.actions.addWidget(self.lock_switch)
         self.lock_mode = ComboBox(self.lock_card)
-        self.lock_mode.addItem("退出应用后输入", "launch")
-        self.lock_mode.addItem("每次关闭窗口输入", "close")
+        self.lock_mode.addItem("退出应用后输入", userData="launch")
+        self.lock_mode.addItem("每次关闭窗口输入", userData="close")
         self.lock_mode.setMinimumWidth(150)
         self.lock_mode.currentIndexChanged.connect(
             lambda _i: self.lockModeChanged.emit(
@@ -920,7 +920,7 @@ class ToolsPage(QWidget):
     def set_status(self, widget_visible=False, schedules=0, readonly=False,
                    devices=0, online=0, next_text="", lock_enabled=False,
                    lock_mode="launch", offline=0, auto_start=False,
-                   shortcuts_enabled=True):
+                   shortcuts_enabled=True, widget_auto=False):
         c = _c()
         try:
             self._widget_show_btn.setEnabled(not widget_visible)
@@ -933,9 +933,11 @@ class ToolsPage(QWidget):
             else:
                 self._widget_hide_btn.setStyleSheet("")
             dot = QColor(c["good"] if widget_visible else c["muted"]).name()
+            _ws = ("已显示" if widget_visible else
+                   ("已收起 · 下次启动自动显示" if widget_auto
+                    else "已收起 · 不会自动弹出"))
             self._widget_status.setText(
-                f"<span style='color:{dot}'>{STATUS_DOT}</span> "
-                + ("已显示" if widget_visible else "未显示"))
+                f"<span style='color:{dot}'>{STATUS_DOT}</span> " + _ws)
             self._widget_status.setTextFormat(Qt.TextFormat.RichText)
         except Exception:
             pass

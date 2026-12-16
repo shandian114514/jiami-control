@@ -149,7 +149,11 @@ class ScheduleDialog(QDialog):
         head.addWidget(close, 0, Qt.AlignmentFlag.AlignTop)
         lay.addLayout(head)
 
-        body = QHBoxLayout()
+        # 小屏（例如 1366×768@150%）可用的高度很短：原来固定的双栏会把
+        # 底部字段和按钮裁掉。把主体放进透明滚动区，窗口再矮也能滚到“添加任务”。
+        body_host = QWidget(card)
+        body = QHBoxLayout(body_host)
+        body.setContentsMargins(0, 0, 0, 0)
         body.setSpacing(12)
         # 左：已安排
         left_box = QFrame(card)
@@ -178,7 +182,7 @@ class ScheduleDialog(QDialog):
             f"QPushButton:hover{{color:{'#FFB4A8' if dark else '#E8590C'};}}")
         del_btn.clicked.connect(self._remove)
         ll.addWidget(del_btn, 0, Qt.AlignmentFlag.AlignRight)
-        left_box.setMinimumWidth(330)
+        left_box.setMinimumWidth(250)
         body.addWidget(left_box, 1)
 
         # 右：新建
@@ -225,7 +229,7 @@ class ScheduleDialog(QDialog):
         # 这里用原生 QComboBox：qfluent 的弹出层在无边框弹窗里偶尔不展开
         self.target = QtComboBox(right_box)
         self.target.setFixedHeight(34)
-        self.target.setMinimumWidth(360)
+        self.target.setMinimumWidth(300)
         self.target.setStyleSheet(
             "QComboBox{background:%s;border:1px solid %s;border-radius:8px;"
             "padding:0 10px;font-size:12px;color:%s;}"
@@ -237,6 +241,7 @@ class ScheduleDialog(QDialog):
         for s in self._scenes:
             self.target.addItem("场景 · " + str(s.get("name")),
                                 userData=("scene", str(s.get("id"))))
+        self.target.currentIndexChanged.connect(self._sync_target_kind)
         target_lbl = QLabel("目标", right_box)
         target_lbl.setStyleSheet(
             f"background:transparent;color:{c['sub']};font-size:11px;")
@@ -265,15 +270,35 @@ class ScheduleDialog(QDialog):
         rl.addStretch(1)
         add = PrimaryPushButton("添加任务", right_box)
         add.setFixedHeight(34)
+        self._add_btn = add
+        if self.target.count() == 0:
+            add.setEnabled(False)
+            add.setToolTip("先刷新出设备或场景，再添加定时任务")
         add.setStyleSheet(
             "QPushButton{background:#2F6BFF;color:#FFFFFF;border:none;"
             "border-radius:8px;font-size:12px;font-weight:600;}"
             "QPushButton:hover{background:#3F7BFF;}")
         add.clicked.connect(self._add)
         rl.addWidget(add)
-        right_box.setFixedWidth(430)
+        right_box.setFixedWidth(400)
         body.addWidget(right_box, 0)
-        lay.addLayout(body, 1)
+        from PySide6.QtWidgets import QScrollArea as _QSA2
+        _body_scroll = _QSA2(card)
+        _body_scroll.setWidgetResizable(True)
+        _body_scroll.setFrameShape(_QSA2.Shape.NoFrame)
+        _body_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        _body_scroll.setStyleSheet(
+            "QScrollArea{background:transparent;border:none;}"
+            "QScrollArea > QWidget > QWidget{background:transparent;}"
+            "QScrollBar:vertical{width:8px;background:transparent;}"
+            "QScrollBar::handle:vertical{background:%s;border-radius:3px;min-height:24px;}"
+            "QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical{height:0;}"
+            % ("#475569" if dark else "#CBD5E1"))
+        _body_scroll.viewport().setStyleSheet("background:transparent;")
+        _body_scroll.setWidget(body_host)
+        self._body_scroll = _body_scroll
+        lay.addWidget(_body_scroll, 1)
+        self._sync_target_kind(self.target.currentIndex())
 
         foot = QHBoxLayout()
         foot.addStretch(1)
@@ -329,7 +354,27 @@ class ScheduleDialog(QDialog):
         self.date_lbl.setVisible(once)
         self.date_edit.setVisible(once)
 
+    def _sync_target_kind(self, _idx=-1):
+        """目标是场景时动作固定为执行场景；并禁用不适用的控件，避免填出矛盾任务。"""
+        try:
+            data = self.target.currentData()
+            kind = data[0] if isinstance(data, (tuple, list)) and data else "device"
+            is_scene = str(kind) == "scene"
+            self.action.setEnabled(not is_scene)
+            if is_scene:
+                self.action.setCurrentIndex(2)
+            elif self.action.currentIndex() == 2:
+                self.action.setCurrentIndex(0)
+            try:
+                self.online_only.setEnabled(not is_scene)
+            except Exception:
+                pass
+        except Exception:
+            pass
+
     def _add(self):
+        if self.target.currentIndex() < 0 or self.target.count() == 0:
+            return
         kind, key = self.target.currentData() or ("device", "")
         sel_text = self.target.currentText()
         name = sel_text.split(" · ", 1)[-1]

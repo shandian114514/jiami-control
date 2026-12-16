@@ -1413,7 +1413,7 @@ class DashboardPage(QWidget):
     def set_data(self, devices=0, online=0, temp=None, hum=None, watt=None,
                  energy=None, scenes=0, rooms=0, sensors=None, top=None,
                  controllable=None, scene_names=None, group_count=0,
-                 all_devices=None):
+                 all_devices=None, obs_extra=None):
         try:
             self._loading = False
             self._load_error_text = ""
@@ -1456,6 +1456,9 @@ class DashboardPage(QWidget):
                     "kind": str(_d.get("kind") or _d.get("type") or "device"),
                     "temp": _d.get("temp"), "hum": _d.get("hum"),
                     "watt": _d.get("watt"),
+                    "battery": _d.get("battery"),
+                    "brightness": _d.get("brightness"),
+                    "position": _d.get("position"),
                 })
             self._obs_snapshot = {
                 "devices": int(devices or 0), "online": int(online or 0),
@@ -1469,6 +1472,21 @@ class DashboardPage(QWidget):
                 "has_hum": hum is not None,
                 "top": list(top or [])[:12],
             }
+            # 观测终端的扩展遥测：类型分布、房间矩阵、告警、场景/联动/定时摘要。
+            # 全部由真实设备/配置算出；缺失时保留空列表，由观测端显示“暂无”而不是编数。
+            if isinstance(obs_extra, dict):
+                for _k in ("type_stats", "room_stats", "alerts", "links"):
+                    if isinstance(obs_extra.get(_k), list):
+                        self._obs_snapshot[_k] = obs_extra[_k]
+                for _k in ("schedule_count", "updated_at"):
+                    if obs_extra.get(_k) is not None:
+                        try:
+                            self._obs_snapshot[_k] = int(obs_extra[_k])
+                        except Exception:
+                            pass
+                if obs_extra.get("schedule_next") is not None:
+                    self._obs_snapshot["schedule_next"] = str(
+                        obs_extra.get("schedule_next") or "")
             try:
                 _prov = getattr(self, "_obs_events_provider", None)
                 if _prov is not None:

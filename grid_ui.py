@@ -1299,6 +1299,18 @@ class GridPage(QWidget):
             self.refresh_btn.setVisible(False)
             self.hidden_btn.setVisible(False)
 
+        # 可选页头控件允许被压缩：否则窗口一窄，布局最小宽度会把整个页面
+        # 顶到 875px 以上，右侧「只看在线/刷新/已隐藏」直接被挤出屏幕。
+        # 隐藏/显示由 _apply_header_density 按宽度负责，窗口变宽会全部恢复。
+        for _opt in (self.env_chip, self.stats, self.hint, self.record_btn,
+                     self.hidden_btn, self.all_btn):
+            try:
+                _opt.setMinimumWidth(0)
+                _opt.setSizePolicy(QSizePolicy.Policy.Ignored,
+                                   QSizePolicy.Policy.Fixed)
+            except Exception:
+                pass
+
         _btn_qss = (
             "QPushButton{background:%s;border:1px solid %s;border-radius:9px;"
             "padding:0 12px;font-size:11px;color:%s;}"
@@ -1638,6 +1650,7 @@ class GridPage(QWidget):
     def resizeEvent(self, e):
         super().resizeEvent(e)
         try:
+            self._apply_header_density()
             self.loading.setGeometry(self.scroll.viewport().rect())
             self._layout_fade()
             try:
@@ -1658,6 +1671,20 @@ class GridPage(QWidget):
                 self._reflow_timer.setSingleShot(True)
                 self._reflow_timer.timeout.connect(self._after_resize)
             self._reflow_timer.start(150)
+        except Exception:
+            pass
+
+    def _apply_header_density(self):
+        """窄窗口时按优先级收起页头次要信息，避免筛选按钮被挤出屏幕。
+
+        宽度足够时全部恢复；文字始终保留在属性里，不会因为临时隐藏而丢失筛选状态。
+        """
+        try:
+            w = int(self.width())
+            self.hint.setVisible(bool((self.hint.text() or "").strip()) and w >= 1040)
+            self.env_chip.setVisible(bool((self.env_chip.text() or "").strip()) and w >= 800)
+            self.record_btn.setVisible(self.objectName() == "pageDevices" and w >= 690)
+            self.stats.setVisible(w >= 680)
         except Exception:
             pass
 
@@ -2377,6 +2404,7 @@ class GridPage(QWidget):
             n = max(0, int(n))
             self.hidden_btn.setText("已隐藏 %d" % n)
             self.hidden_btn.setVisible(n > 0 and self.objectName() == "pageDevices")
+            self._apply_header_density()
         except Exception:
             pass
 
@@ -2689,6 +2717,7 @@ class GridPage(QWidget):
         try:
             self.env_chip.setText(str(text or ""))
             self.env_chip.setVisible(bool(text))
+            self._apply_header_density()
         except Exception:
             pass
 
@@ -2709,6 +2738,7 @@ class GridPage(QWidget):
         try:
             self.all_btn.setVisible(bool(label))
             self.hint.setText(("房间：%s" % label) if label else "")
+            self._apply_header_density()
         except Exception:
             pass
 
@@ -3299,13 +3329,26 @@ class MainWindow(FluentWindow):
             pass
 
     def switchTo(self, interface):
-        """切页：用旧页面截图做 160ms 淡出，不动画整页控件，避免卡顿"""
+        """切页：用旧页面截图做轻量交叉淡出，不动画整页控件，避免卡顿。
+
+        只抓一张当前页面静帧、做 170ms 透明度收尾；不重建、不挂每张卡片的动画，
+        所以重页面也只是一次 QPixmap 贴图。快速连续切页会先掐掉上一张遮罩，
+        不会出现旧遮罩压住新页面或动画结束后误隐藏新页的问题。
+        """
         try:
             old = self.stackedWidget.currentWidget()
             if old is None or old is interface or not old.isVisible():
+                self._kill_switch_overlay()
                 return super().switchTo(interface)
         except Exception:
             return super().switchTo(interface)
+        self._kill_switch_overlay()
+        _shot = None
+        try:
+            if self.isVisible() and self.stackedWidget.width() > 160:
+                _shot = old.grab()
+        except Exception:
+            _shot = None
         super().switchTo(interface)
         # 光球必须跟着当前页重新挂载；否则切页后它还留在旧页里，
         # 看起来就像“必须先点一下别的页再点回来才有光效”。
@@ -3336,14 +3379,54 @@ class MainWindow(FluentWindow):
                 self._flow.raise_()
         except Exception:
             pass
+        # 旧页面静帧淡出：叠在内容区最上层但不吃鼠标事件。
+        if _shot is not None and not _shot.isNull():
+            try:
+                from PySide6.QtCore import QEasingCurve as _EC, QPropertyAnimation as _PA
+                from PySide6.QtWidgets import QGraphicsOpacityEffect as _GOE
+                overlay = QLabel(self.stackedWidget)
+                overlay.setPixmap(_shot)
+                overlay.setGeometry(self.stackedWidget.rect())
+                overlay.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+                overlay.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+                overlay.setStyleSheet("background:transparent;border:none;")
+                self._switch_overlay = overlay
+                overlay.show(); overlay.raise_()
+                eff = _GOE(overlay)
+                overlay.setGraphicsEffect(eff)
+                anim = _PA(eff, b"opacity", self)
+                anim.setDuration(175)
+                anim.setStartValue(1.0)
+                anim.setEndValue(0.0)
+                anim.setEasingCurve(_EC.Type.OutCubic)
+
+                def _done(_ov=overlay):
+                    try:
+                        if getattr(self, "_switch_overlay", None) is _ov:
+                            self._switch_overlay = None
+                        _ov.hide()
+                        _ov.deleteLater()
+                    except Exception:
+                        pass
+
+                anim.finished.connect(_done)
+                self._switch_anim = anim
+                anim.start()
+            except Exception:
+                self._kill_switch_overlay()
+
     def _kill_switch_overlay(self):
         old = getattr(self, "_switch_overlay", None)
         if old is not None:
             try:
+                _a = getattr(self, "_switch_anim", None)
+                if _a is not None:
+                    _a.stop()
                 old.hide(); old.deleteLater()
             except Exception:
                 pass
             self._switch_overlay = None
+        self._switch_anim = None
 
     def _slide_current(self, *_):
         """切页只归位，不做整页特效；卡片的错峰淡入已足够"""

@@ -209,8 +209,8 @@ class SetPasswordDialog(_LockBase):
         lb = QLabel("锁定时机", self)
         lb.setStyleSheet("background:transparent;font-size:11.5px;")
         self.mode_combo = ComboBox(self)
-        self.mode_combo.addItem("退出应用后，下次打开再输入（默认）", "launch")
-        self.mode_combo.addItem("每次关闭主窗口就锁定", "close")
+        self.mode_combo.addItem("退出应用后，下次打开再输入（默认）", userData="launch")
+        self.mode_combo.addItem("每次关闭主窗口就锁定", userData="close")
         self.mode_combo.setCurrentIndex(0 if mode != "close" else 1)
         self.mode_combo.setMinimumHeight(34)
         row.addWidget(lb)
@@ -222,7 +222,6 @@ class SetPasswordDialog(_LockBase):
         self.root.addWidget(self.err)
         self.root.addStretch(1)
         ok = self._buttons("保存")
-        ok.clicked.disconnect()
         ok.clicked.connect(self._save)
 
     def _save(self):
@@ -271,7 +270,6 @@ class UnlockDialog(_LockBase):
             forgot.clicked.connect(self._forgot)
             self.root.addWidget(forgot, 0, Qt.AlignmentFlag.AlignLeft)
         ok = self._buttons("解锁", cancel_text)
-        ok.clicked.disconnect()
         ok.clicked.connect(self._try)
         self.pw.returnPressed.connect(self._try)
         self.pw.setFocus()

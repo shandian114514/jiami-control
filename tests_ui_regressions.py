@@ -1,0 +1,348 @@
+# -*- coding: utf-8 -*-
+"""回归夹具：挂件显示状态、主题定制、二级面板滚动、观测扩展数据、切页动画。
+
+全部离屏运行，不读真实账号，不发任何设备指令。
+运行：python tests_ui_regressions.py
+"""
+import copy
+import os
+import sys
+import time
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+from PySide6.QtWidgets import QApplication
+
+app = QApplication.instance() or QApplication(sys.argv)
+
+from tests_ui_fixtures import check  # noqa: E402  (仅复用断言函数；不会执行它的 main)
+import api as A  # noqa: E402
+import app_grid as AG  # noqa: E402
+import desktop_widget as DW  # noqa: E402
+import observation as OB  # noqa: E402
+from scheduler import ScheduleDialog  # noqa: E402
+
+
+def _patch_cfg(initial):
+    """内存配置替身；返回 (state, restore)。绝不碰用户真实 config.json。"""
+    state = {"cfg": copy.deepcopy(initial)}
+    old_load, old_save = A.load_cfg, A.save_cfg
+
+    def load():
+        return copy.deepcopy(state["cfg"])
+
+    def save(cfg):
+        state["cfg"] = copy.deepcopy(cfg)
+        return True
+
+    A.load_cfg, A.save_cfg = load, save
+
+    def restore():
+        A.load_cfg, A.save_cfg = old_load, old_save
+
+    return state, restore
+
+
+def test_widget_visibility():
+    f = AG.App.__new__(AG.App)
+    state, restore = _patch_cfg({})
+    try:
+        # 缺省关闭；只有用户明确开启且有条目才随软件显示
+        for wi, want in (
+                ({"devices": ["d1"]}, False),
+                ({"devices": ["d1"], "auto_start": False}, False),
+                ({"devices": ["d1"], "auto_start": True}, True),
+                ({"scenes": ["s1"], "auto_start": True}, True),
+                ({"devices": [], "auto_start": True}, False),
+                ({"devices": ["d1"], "auto_start": "false"}, True)):
+            state["cfg"] = {"widget_items": wi}
+            got = bool(AG.App._widget_auto_start(f))
+            # 字符串 "false" 是旧配置/手改配置常见的坑；bool("false") 曾把隐藏变成显示
+            if wi.get("auto_start") == "false":
+                want = False
+            check(got is want, "widget auto_start %r -> %r" % (wi, want))
+    finally:
+        restore()
+
+
+def test_widget_hide_persists():
+    class _W:
+        def __init__(self):
+            self.visible = True
+
+        def hide(self):
+            self.visible = False
+
+    state, restore = _patch_cfg({"widget_items": {
+        "devices": ["d1"], "auto_start": True, "auto_start_migrated": True}})
+    try:
+        f = object.__new__(AG.App)
+        f.widget = _W()
+        f._game_saved = {"widget": True, "timer": 10000, "obs": False}
+        f._game_pending_restore = {"widget": True}
+        f._widget_was_visible_before_lock = True
+        f._update_tools = lambda: None
+        AG.App._hide_widget(f)
+        check(not f.widget.visible, "widget hide() called")
+        check(state["cfg"]["widget_items"]["auto_start"] is False,
+              "widget hidden state persisted")
+        check(f._game_saved["widget"] is False
+              and f._game_pending_restore["widget"] is False
+              and f._widget_was_visible_before_lock is False,
+              "widget hide clears fullscreen/lock restore flags")
+    finally:
+        restore()
+
+
+def test_widget_customization():
+    from desktop_widget import WidgetManager, DesktopWidget
+    wm = WidgetManager([], [], [], [])
+    rd = wm.result_data()
+    check(rd["accent"] == "blue" and rd["density"] == "standard" and rd["glow"] is True,
+          "widget manager visual defaults")
+    check(wm.accent_combo.count() == 5, "widget manager exposes 5 accent colors")
+    wm.accent_combo.setCurrentIndex(next(i for i in range(wm.accent_combo.count())
+                                         if wm.accent_combo.itemData(i) == "violet"))
+    wm.density_combo.setCurrentIndex(next(i for i in range(wm.density_combo.count())
+                                          if wm.density_combo.itemData(i) == "compact"))
+    wm.glow_cb.setChecked(False)
+    rd = wm.result_data()
+    check(rd["accent"] == "violet" and rd["density"] == "compact"
+          and rd["glow"] is False, "widget manager visual options round-trip")
+    wm.close()
+
+    dw = DesktopWidget([{"kind": "device", "key": "d1", "name": "测试灯",
+                         "sub": "在线", "on": False, "control": "power",
+                         "props": {}, "badge": "灯"}])
+    dw.set_visual_opts("rose", False, "spacious")
+    check(dw._accent_key == "rose" and dw._glow is False, "widget accent/glow applied")
+    check(dw.TILE_W == 208 and dw.PAGE == 4, "widget spacious density applied")
+    dw.set_visual_opts("bogus", True, "bogus")
+    check(dw._accent_key == "blue" and dw._density == "standard",
+          "widget invalid visual options fall back")
+    dw.show()
+    app.processEvents()
+    dw.grab()
+    dw.close()
+
+
+def test_widget_color_temp():
+    wd = DW.WidgetDetails()
+    got = []
+    wd.colorTempSet.connect(lambda v: got.append(int(v)))
+    wd.show()
+    app.processEvents()
+    item = {"kind": "device", "key": "l1", "name": "测试灯", "on": True,
+            "online": True, "control": "power",
+            "caps": {"has_power": True, "brightness": True, "color_temp": True},
+            "props": {"on": True, "brightness": 77, "color-temperature": 4200},
+            "ranges": {"brightness": [1, 100, 1], "color_temp": [2700, 6500, 100]}}
+    wd.set_item(item, None)
+    app.processEvents()
+    check(wd._ct_row.isVisible(), "widget details shows color temperature row")
+    check(wd._ct_slider.value() == 4200, "widget details color temp value")
+    wd._ct_slider.setValue(5000)
+    wd._ct_slider.sliderReleased.emit()
+    app.processEvents()
+    check(got and got[-1] == 5000, "widget details emits color temp command")
+    wd.set_item({"kind": "device", "key": "l2", "name": "纯开关", "on": True,
+                 "online": True, "control": "power", "caps": {"has_power": True},
+                 "props": {"on": True}, "ranges": {}}, None)
+    check(not wd._ct_row.isVisible(), "widget details hides color temp when unsupported")
+    wd.close()
+    wd.deleteLater()
+
+
+def test_drawer_scrolls_long_body():
+    from PySide6.QtWidgets import QWidget, QLabel
+    from drawer import SlideDrawer
+
+    class Host(QWidget):
+        pass
+
+    host = Host()
+    host.resize(800, 480)
+    host.show()
+    body = QWidget()
+    v = __import__("PySide6.QtWidgets", fromlist=["QVBoxLayout"]).QVBoxLayout(body)
+    for i in range(30):
+        v.addWidget(QLabel("行 %d" % i, body))
+    d = SlideDrawer(host, "测试面板", lambda _p: body, width=400, mask=None,
+                    subtitle="长内容")
+    d.show()
+    app.processEvents()
+    d.open_drawer()
+    app.processEvents()
+    check(d.geometry().height() <= host.height(), "drawer stays inside parent height")
+    check(d.scroll.verticalScrollBar().maximum() > 0,
+          "drawer exposes scroll for long body")
+    check(d.scroll.widget() is body, "drawer body is wrapped without losing identity")
+    d.close_drawer()
+    app.processEvents()
+
+
+def test_scheduler_target_sync():
+    sd = ScheduleDialog([], [{"did": "d1", "name": "灯"}],
+                        [{"id": "s1", "name": "回家"}])
+    check(sd.action.isEnabled(), "schedule device action enabled by default")
+    i = next(k for k in range(sd.target.count())
+             if sd.target.itemData(k)[0] == "scene")
+    sd.target.setCurrentIndex(i)
+    app.processEvents()
+    check(not sd.action.isEnabled() and sd.action.currentIndex() == 2,
+          "schedule scene target forces run action")
+    sd._add()
+    data = sd.result_data()
+    check(data and data[0]["kind"] == "scene" and data[0]["action"] == "run",
+          "schedule scene task saves run action")
+    sd.target.setCurrentIndex(0)
+    app.processEvents()
+    check(sd.action.isEnabled() and sd.action.currentIndex() == 0,
+          "schedule switching back restores device action")
+    sd._add()
+    check(sd.result_data()[-1]["action"] == "on", "schedule device task saves on")
+    sd.close()
+
+    empty = ScheduleDialog([], [], [])
+    check(not empty._add_btn.isEnabled(), "schedule add disabled without targets")
+    empty._add()
+    check(empty.result_data() == [], "schedule empty target does not add garbage")
+    empty.close()
+
+    small = ScheduleDialog([], [{"did": "d1", "name": "灯"}], [], None)
+    small.resize(760, 440)
+    small.show()
+    app.processEvents()
+    check(small.height() <= 440, "schedule dialog fits short screen")
+    check(small._body_scroll.verticalScrollBar().maximum() > 0,
+          "schedule body scrolls on short screen")
+    small.close()
+
+
+def test_observation_enriched():
+    data = {
+        "devices": 4, "online": 3, "temp": 25.3, "hum": 54, "watt": 321,
+        "energy": 1.7, "scenes": 3, "rooms": 2, "sensors": 2, "groups": 1,
+        "nodes": [
+            {"did": "d1", "name": "客厅灯", "online": True, "on": True,
+             "kind": "light", "brightness": 80},
+            {"did": "d2", "name": "温湿度计", "online": True, "on": False,
+             "kind": "sensor", "temp": 25.3, "hum": 54, "battery": 76},
+            {"did": "d3", "name": "空调", "online": True, "on": True,
+             "kind": "ac", "watt": 812},
+            {"did": "d4", "name": "插座", "online": False, "on": False,
+             "kind": "switch"},
+        ],
+        "scene_names": ["回家", "离家", "晚安"],
+        "top": [{"name": "空调", "watt": 812}],
+        "has_power": True, "has_temp": True, "has_hum": True,
+        "type_stats": [{"key": "light", "label": "灯", "count": 2, "online": 2},
+                       {"key": "switch", "label": "开关", "count": 2, "online": 1}],
+        "room_stats": [{"name": "客厅", "count": 3, "online": 2, "watt": 812.0},
+                       {"name": "主卧", "count": 1, "online": 1, "watt": 0.0}],
+        "alerts": [{"name": "插座", "reason": "离线", "level": "bad"}],
+        "links": [{"name": "客厅灯", "count": 3, "members": ["客厅灯", "床头"]}],
+        "schedule_count": 2, "schedule_next": "18:30",
+        "events": [{"ts": int(time.time()), "kind": "device", "title": "客厅灯",
+                    "detail": "打开", "ok": True}],
+    }
+    ov = OB.ObservationOverlay()
+    ov.resize(1024, 720)
+    ov._intro_t0 = time.time() - 3.0
+    ov.show()
+    app.processEvents()
+    ov.set_data(data)
+    check(len(ov._type_stats) == 2 and len(ov._room_stats) == 2
+          and len(ov._alerts) == 1 and ov._schedule_next == "18:30",
+          "observation stores enriched telemetry")
+    ov._intro = 1.0
+    for m in range(3):
+        ov._mode = m
+        ov._ui_key = None
+        ov.repaint()
+        pm = ov.grab()
+        check(not pm.isNull(), "observation enriched mode %d renders" % m)
+        app.processEvents()
+    ov._set_mode(0)
+    check(ov._mode_switched_at > 0, "observation mode switch schedules fade")
+    ov._selected = 1
+    ov._ui_key = None
+    ov.grab()
+    ov.close()
+
+
+def test_page_crossfade():
+    import grid_ui as G
+    w = G.MainWindow()
+    w.show()
+    app.processEvents()
+    w.switchTo(w.page_devices)
+    app.processEvents()
+    check(getattr(w, "_switch_overlay", None) is not None,
+          "page switch creates old-page fade overlay")
+    for _ in range(40):
+        app.processEvents()
+        time.sleep(0.01)
+    check(getattr(w, "_switch_overlay", None) is None,
+          "page fade overlay cleaned up")
+    w.switchTo(w.page_types)
+    app.processEvents()
+    w.switchTo(w.page_tools)
+    app.processEvents()
+    for _ in range(40):
+        app.processEvents()
+        time.sleep(0.01)
+    check(w.stackedWidget.currentWidget() is w.page_tools
+          and getattr(w, "_switch_overlay", None) is None,
+          "rapid page switch lands on newest page and cleans overlay")
+    w.close()
+
+
+def test_header_density():
+    import grid_ui as G
+    p = G.GridPage("设备", "pageDevices")
+    p.set_bucket_options(["light", "switch", "ac"])
+    p.set_env_status("25.3°  ·  54%  ·  在线 80%")
+    p.set_room_label("主卧")
+    p.set_hidden_count(2)
+    p.resize(1000, 600)
+    p.show()
+    app.processEvents()
+    for width in (1000, 900, 800, 700, 600):
+        p.resize(width, 600)
+        app.processEvents()
+        check(p.width() == width, "device header page can shrink to %d" % width)
+        rights = []
+        for nm in ("record_btn", "type_btn", "env_chip", "stats", "hint",
+                   "all_btn", "online_only", "refresh_btn", "hidden_btn"):
+            w = getattr(p, nm)
+            if w.isVisible():
+                rights.append(w.geometry().x() + w.width())
+        check(max(rights or [0]) <= p.width(),
+              "device header controls stay inside width %d" % width)
+    check(p.env_chip.text() and p.hint.text(),
+          "collapsed header text stays available for wide restore")
+    p.resize(1200, 600)
+    app.processEvents()
+    check(p.env_chip.isVisible() and p.stats.isVisible(),
+          "device header restores optional info at wide width")
+    p.close()
+
+
+def main():
+    for fn in (test_widget_visibility, test_widget_hide_persists,
+               test_widget_customization, test_widget_color_temp,
+               test_drawer_scrolls_long_body, test_scheduler_target_sync,
+               test_observation_enriched, test_page_crossfade,
+               test_header_density):
+        fn()
+    print("ALL UI REGRESSION FIXTURES PASSED")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as exc:
+        print("FAIL", type(exc).__name__, exc)
+        import traceback
+        traceback.print_exc()
+        raise SystemExit(1)
