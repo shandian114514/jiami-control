@@ -5257,6 +5257,7 @@ class App:
                                                       or (control == "power"
                                                           and it.get("on") is not None)),
                                          "brightness": bool(getattr(caps, "brightness", None)),
+                                         "color_temp": bool(getattr(caps, "color_temp", None)),
                                          "target_temp": bool(getattr(caps, "target_temp", None)),
                                          "position": bool(getattr(caps, "target_position", None))},
                                 "ranges": ranges})
@@ -5303,6 +5304,7 @@ class App:
                 try:
                     _pmap2 = (getattr(self.service, "PROPS", {}) or {}).get(key) or {}
                     for _rk, _pk in (("brightness", getattr(caps, "brightness", None)),
+                                     ("color_temp", getattr(caps, "color_temp", None)),
                                      ("temp", getattr(caps, "target_temp", None)),
                                      ("position", getattr(caps, "target_position", None))):
                         if not _pk:
@@ -5346,6 +5348,7 @@ class App:
                                 "control": control, "props": props,
                                 "caps": {"has_power": bool(getattr(caps, "has_power", None)),
                                          "brightness": bool(getattr(caps, "brightness", None)),
+                                         "color_temp": bool(getattr(caps, "color_temp", None)),
                                          "target_temp": bool(getattr(caps, "target_temp", None)),
                                          "position": bool(getattr(caps, "target_position", None))},
                                 "ranges": ranges2})
