@@ -6,6 +6,7 @@ Windows 桌面端米家设备控制工具。第三方、非官方项目，不隶
 - 技术：Python 3.12 + PySide6 + qfluentwidgets
 - 许可证：GPL-3.0
 - 发布页：https://github.com/shandian114514/jiami-control/releases
+- 更新记录：[CHANGELOG.md](CHANGELOG.md)
 
 ## 功能
 
