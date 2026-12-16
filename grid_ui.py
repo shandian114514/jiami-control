@@ -2827,6 +2827,11 @@ class GridPage(QWidget):
             if pct is None:
                 pct = int(round(target / max(1, self._zoom_base) * 100))
             self._zoom_pct = max(40, min(200, int(pct)))
+            if pct is not None:
+                try:
+                    self._zoom_save_timer.start(350)
+                except Exception:
+                    pass
             try:
                 self._zoom_badge.setText("%d%%" % self._zoom_pct)
                 self._zoom_badge.adjustSize()
@@ -2871,6 +2876,42 @@ class GridPage(QWidget):
         self._zoom_anim = a
         a.start()
 
+    def _save_zoom_state(self):
+        """记住用户调过的卡片大小，下次启动不丢。"""
+        try:
+            if self.objectName() != "pageDevices":
+                return
+            import api as _AS
+            cfg = _AS.load_cfg()
+            _w = int(getattr(self.flow, "fixed_w", 0) or 0)
+            if 220 <= _w <= 520 and int(getattr(self, "_zoom_base", 0) or 0) >= 200:
+                cfg["device_card_width"] = _w
+                cfg["device_card_base"] = int(self._zoom_base)
+                cfg["device_card_pct"] = int(getattr(self, "_zoom_pct", 100))
+            else:
+                for _k in ("device_card_width", "device_card_base", "device_card_pct"):
+                    cfg.pop(_k, None)
+            _AS.save_cfg(cfg)
+        except Exception:
+            log.debug("保存卡片缩放失败", exc_info=True)
+
+    def reset_card_zoom(self):
+        """恢复默认自适应卡片大小（也清掉已保存的缩放）。"""
+        try:
+            self._zoom_anim.stop()
+        except Exception:
+            pass
+        try:
+            self.flow.fixed_w = 0
+            self.flow.min_w = 300
+            self._zoom_base = 0
+            self._zoom_pct = 100
+            self._force_flow()
+            self._save_zoom_state()
+            self._zoom_badge.setText("100%")
+        except Exception:
+            log.debug("重置卡片缩放失败", exc_info=True)
+
     def _install_zoom(self):
         """Ctrl + 滚轮：放大/缩小卡片（普通滚轮保持上下滚动）"""
         try:
@@ -2889,6 +2930,26 @@ class GridPage(QWidget):
             self._zoom_badge_timer.setSingleShot(True)
             self._zoom_badge_timer.setInterval(900)
             self._zoom_badge_timer.timeout.connect(self._zoom_badge.hide)
+            self._zoom_save_timer = QTimer(self)
+            self._zoom_save_timer.setSingleShot(True)
+            self._zoom_save_timer.setInterval(350)
+            self._zoom_save_timer.timeout.connect(self._save_zoom_state)
+            # 缩放卡片大小跨启动保留（只在设备页生效；没有保存时按默认自适应宽度）。
+            try:
+                if self.objectName() == "pageDevices":
+                    import api as _AZ
+                    _zc = _AZ.load_cfg()
+                    _zw = int(_zc.get("device_card_width") or 0)
+                    _zb = int(_zc.get("device_card_base") or 0)
+                    _zp = int(_zc.get("device_card_pct") or 100)
+                    if 220 <= _zw <= 520 and 200 <= _zb <= 520 and 40 <= _zp <= 200:
+                        self.flow.fixed_w = _zw
+                        self.flow.min_w = _zw
+                        self._zoom_base = _zb
+                        self._zoom_pct = _zp
+                        self._zoom_badge.setText("%d%%" % _zp)
+            except Exception:
+                pass
             try:
                 self.scroll.verticalScrollBar().valueChanged.connect(
                     lambda _v: self._fade.raise_())

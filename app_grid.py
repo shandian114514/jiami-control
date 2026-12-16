@@ -5516,7 +5516,13 @@ class App:
             self.win.showNormal()
             self.win.setGeometry(x, y, w, h)
             self._save_window_geometry()
-            self._toast("窗口已恢复默认大小")
+            try:
+                _pg = getattr(self.win, "page_devices", None)
+                if _pg is not None and hasattr(_pg, "reset_card_zoom"):
+                    _pg.reset_card_zoom()
+            except Exception:
+                pass
+            self._toast("窗口已恢复默认大小，卡片缩放已重置")
         except Exception:
             log.debug("重置窗口位置失败", exc_info=True)
 

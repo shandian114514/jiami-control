@@ -428,13 +428,53 @@ def test_tools_widget_status():
     tp.deleteLater()
 
 
+def test_zoom_persistence():
+    import grid_ui as G
+    state, restore = _patch_cfg({
+        "device_card_width": 300,
+        "device_card_base": 300,
+        "device_card_pct": 110,
+    })
+    p = None
+    try:
+        p = G.GridPage("设备", "pageDevices")
+        p.resize(900, 600)
+        p.show()
+        app.processEvents()
+        check(p.flow.fixed_w == 300 and p._zoom_pct == 110,
+              "saved card zoom restored")
+        p._zoom_base = 300
+        p.flow.fixed_w = 280
+        p.flow.min_w = 280
+        p._zoom_pct = 93
+        p._save_zoom_state()
+        cfg = state["cfg"]
+        check(cfg.get("device_card_width") == 280
+              and cfg.get("device_card_base") == 300
+              and cfg.get("device_card_pct") == 93,
+              "card zoom state saved")
+        p.reset_card_zoom()
+        app.processEvents()
+        check(p._zoom_pct == 100 and int(getattr(p.flow, "fixed_w", 0) or 0) == 0,
+              "card zoom reset")
+        check("device_card_width" not in state["cfg"],
+              "reset card zoom clears saved keys")
+    finally:
+        if p is not None:
+            p.close()
+            p.deleteLater()
+            app.processEvents()
+        restore()
+
+
 def main():
     for fn in (test_widget_visibility, test_widget_hide_persists,
                test_widget_customization, test_widget_color_temp,
                test_drawer_scrolls_long_body, test_scheduler_target_sync,
                test_observation_enriched, test_page_crossfade,
                test_header_density, test_secondary_dialogs_construct,
-               test_app_lock_buttons, test_tools_widget_status):
+               test_app_lock_buttons, test_tools_widget_status,
+               test_zoom_persistence):
         fn()
     print("ALL UI REGRESSION FIXTURES PASSED")
 
