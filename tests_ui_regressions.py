@@ -451,6 +451,13 @@ def test_zoom_persistence():
         app.processEvents()
         check(p.flow.fixed_w == 300 and p._zoom_pct == 110,
               "saved card zoom restored")
+        from device_card import DeviceCard
+        _card = DeviceCard({"did": "z1", "model": "fixture.light", "name": "灯",
+                            "isOnline": True}, {"on": True})
+        p.flow.addWidget(_card)
+        p._force_flow()
+        app.processEvents()
+        check(_card.width() == 300, "saved card zoom drives actual card width")
         p._zoom_base = 300
         p.flow.fixed_w = 280
         p.flow.min_w = 280
