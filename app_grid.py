@@ -5437,6 +5437,9 @@ class App:
             self.widget = DesktopWidget(parent=None)
             self.widget.itemClicked.connect(self._on_widget_item)
             self.widget.itemOpen.connect(self._on_widget_open)
+            # 属性小窗的电源/亮度/色温/温度/开合控制以前根本没接线，点了没反应。
+            self.widget.itemCommand.connect(self._on_widget_command)
+            self.widget.itemPosition.connect(self._on_widget_position)
             self.widget.manageRequested.connect(self._manage_widget)
             self.widget.hideRequested.connect(self._hide_widget)
             self.widget.exitRequested.connect(self.quit)

@@ -1350,34 +1350,29 @@ class DesktopWidget(QWidget):
                 _online = _S.as_bool(it.get("online", True))
             except Exception:
                 _online = True
-            if not _online:
-                self._show_details(it, e.globalPosition().toPoint())
+            kind = str(it.get("kind") or "device")
+            tr = self.tile_rects()[i]
+            in_pill = e.position().x() >= tr.right() - 42
+            if kind == "scene":
+                # 场景不给属性小窗：右侧「执」执行，正文只提示，不误触整套场景。
+                if in_pill:
+                    self.itemClicked.emit("scene", str(it.get("key") or ""),
+                                          str(it.get("name") or ""), True)
+                else:
+                    self.itemOpen.emit("scene", str(it.get("key") or ""),
+                                       str(it.get("name") or ""))
                 super().mouseReleaseEvent(e)
                 return
             control = str(it.get("control") or "power")
-            if control in ("none", "position", "power"):
-                # 只读设备弹属性；窗帘/开合设备弹自带滑杆，不再跳主窗
-                self._show_details(it, e.globalPosition().toPoint())
+            _has_power = bool((it.get("caps") or {}).get("has_power", True))
+            if _online and control == "power" and in_pill and _has_power:
+                # 右侧“开/关”药丸就是直接开关，不再拐弯去弹属性小窗。
+                self.itemClicked.emit("device", str(it.get("key") or ""),
+                                      str(it.get("name") or ""),
+                                      not _S.as_bool(it.get("on")))
             else:
-                tr = self.tile_rects()[i]
-                # 只有最右侧开关药丸区域才切换；点名字/正文打开控制面板
-                in_pill = e.position().x() >= tr.right() - 42
-                if (in_pill and control == "power"
-                        and not bool((it.get("caps") or {}).get("has_power", True))):
-                    self._show_details(it, e.globalPosition().toPoint())
-                    super().mouseReleaseEvent(e)
-                    return
-                # 场景只有右侧「执」按钮执行；点名字/正文不直接跑场景，
-                # 避免误触一次性控制多台设备。
-                if in_pill:
-                    self.itemClicked.emit(str(it.get("kind") or "device"),
-                                          str(it.get("key") or ""),
-                                          str(it.get("name") or ""),
-                                          not _S.as_bool(it.get("on")))
-                else:
-                    self.itemOpen.emit(str(it.get("kind") or "device"),
-                                       str(it.get("key") or ""),
-                                       str(it.get("name") or ""))
+                # 正文/只读设备弹属性小窗；窗帘与空调/灯的滑杆都在里面。
+                self._show_details(it, e.globalPosition().toPoint())
         elif moved:
             self._clamp_to_screen()
             self._sync_anchor_from_geometry()
@@ -1430,12 +1425,21 @@ class DesktopWidget(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         r = QRectF(0, 0, self.width(), self.height())
         path = QPainterPath()
+        # 圆角随几何动画连续插值：展开第一帧和收起最后一帧都不再硬切成圆角方形。
+        _expanded_h = (12 + max(1, min(len(self._items), 5)) * 58
+                       if self._vertical else self.BAR_H)
+        _morph = max(0.0, min(1.0, (self.height() - self.ORB) /
+                                max(1.0, float(_expanded_h - self.ORB))))
+        _radius = 20.0 + (self.ORB / 2.0 - 20.0) * (1.0 - _morph)
         path.addRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5),
-                            self.ORB / 2 if self._collapsed else 20,
-                            self.ORB / 2 if self._collapsed else 20)
+                            _radius, _radius)
         g = QLinearGradient(r.topLeft(), r.bottomRight())
         g.setColorAt(0, c["bg1"]); g.setColorAt(1, c["bg2"])
         p.fillPath(path, g)
+        # 主题色不只压一圈描边：叠一层很淡的有色底，让整套挂件颜色更完整。
+        _tint = QColor(accent)
+        _tint.setAlpha(18 if not isDarkTheme() else 26)
+        p.fillPath(path, _tint)
         # 柔光描边：只在挂件外轮廓压一圈低饱和主题色，不做满屏发光。
         if getattr(self, "_glow", True):
             _ring = QColor(accent)
@@ -1457,13 +1461,13 @@ class DesktopWidget(QWidget):
             pass
 
         if self._collapsed:
-            # 收成小圆球时也保留主题色细环，并显示内容数量。
-            p.setPen(QPen(QColor(accent), 1.3))
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            p.drawEllipse(r.center(), r.width() * 0.39, r.width() * 0.39)
-            p.setPen(c["text"])
-            p.setFont(_font(15, QFont.Weight.DemiBold))
+            # 不再在圆里套第二个圈（显土）：只保留主题色数量和一个很小的状态点。
+            p.setPen(QColor(accent))
+            p.setFont(_font(17, QFont.Weight.DemiBold))
             p.drawText(r, Qt.AlignmentFlag.AlignCenter, str(len(self._items)))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(accent))
+            p.drawEllipse(QRectF(r.right() - 15, r.bottom() - 15, 5, 5))
             p.end()
             return
 

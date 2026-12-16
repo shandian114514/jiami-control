@@ -651,6 +651,98 @@ def test_about_entry_and_version():
     d.close(); d.deleteLater(); app.processEvents()
 
 
+def test_widget_controls_wired():
+    """挂件属性小窗的电源/滑杆信号必须真正连到 App 的处理器。"""
+    class _FA(AG.App):
+        def _on_widget_command(self, kind, key, prop, value):
+            self.got_cmd.append((kind, key, prop, value))
+
+        def _on_widget_position(self, kind, key, value):
+            self.got_pos.append((kind, key, value))
+
+    f = object.__new__(_FA)
+    f.got_cmd, f.got_pos = [], []
+    f.widget = None
+    f._game_mode = False
+    f._refresh_widget = lambda: None
+    f.app = None
+    state, restore = _patch_cfg({"widget_items": {
+        "devices": ["d1"], "auto_start": True}})
+    try:
+        AG.App._ensure_widget(f, False)
+        w = f.widget
+        check(w is not None, "ensure_widget creates the desktop widget")
+        w.itemCommand.emit("device", "d1", "brightness", 77)
+        w.itemCommand.emit("device", "d1", "color_temp", 4200)
+        w.itemPosition.emit("device", "d1", 42)
+        app.processEvents()
+        check(f.got_cmd == [("device", "d1", "brightness", 77),
+                            ("device", "d1", "color_temp", 4200)],
+              "widget itemCommand reaches App handler")
+        check(f.got_pos == [("device", "d1", 42)],
+              "widget itemPosition reaches App handler")
+        w.grab()
+        w.close()
+        w.deleteLater()
+    finally:
+        restore()
+        app.processEvents()
+
+
+def test_widget_tile_click_routes():
+    from PySide6.QtCore import Qt, QPoint
+    from PySide6.QtTest import QTest
+    items = [
+        {"kind": "device", "key": "d1", "name": "灯", "on": False,
+         "online": True, "control": "power", "sub": "在线", "props": {},
+         "caps": {"has_power": True}},
+        {"kind": "scene", "key": "s1", "name": "回家", "on": False,
+         "online": True, "sub": "本地场景", "props": {}, "caps": {}},
+    ]
+    w = DW.DesktopWidget(items)
+    w._collapsed = False
+    w._resize_to_items()
+    w.show()
+    app.processEvents()
+    clicks, opens, details = [], [], []
+    w.itemClicked.connect(lambda *a: clicks.append(a))
+    w.itemOpen.connect(lambda *a: opens.append(a))
+    w._show_details = lambda it, pos=None: details.append(it.get("key"))
+    trs = w.tile_rects()
+    QTest.mouseClick(w, Qt.MouseButton.LeftButton,
+                     pos=QPoint(int(trs[0].right() - 20),
+                                int(trs[0].center().y())))
+    app.processEvents()
+    check(clicks == [("device", "d1", "灯", True)],
+          "widget power pill emits direct toggle")
+    QTest.mouseClick(w, Qt.MouseButton.LeftButton,
+                     pos=QPoint(int(trs[0].left() + 50),
+                                int(trs[0].center().y())))
+    app.processEvents()
+    check(details == ["d1"] and len(clicks) == 1,
+          "widget device body opens details, not toggle")
+    QTest.mouseClick(w, Qt.MouseButton.LeftButton,
+                     pos=QPoint(int(trs[1].right() - 20),
+                                int(trs[1].center().y())))
+    app.processEvents()
+    check(clicks[-1] == ("scene", "s1", "回家", True),
+          "widget scene pill executes scene")
+    QTest.mouseClick(w, Qt.MouseButton.LeftButton,
+                     pos=QPoint(int(trs[1].left() + 50),
+                                int(trs[1].center().y())))
+    app.processEvents()
+    check(opens == [("scene", "s1", "回家")],
+          "widget scene body only asks for right-side execute pill")
+    w._expand_to(True)
+    for _ in range(25):
+        app.processEvents()
+        time.sleep(0.01)
+    w.grab()
+    w.close()
+    w.deleteLater()
+    app.processEvents()
+
+
 def main():
     # 回归测试只能操作内存/临时配置，绝不能改用户的真实配置。这里加一道保险：
     # 内容有变化就恢复并让测试失败（防止某次漏恢复 patched load_cfg 又写回空配置）。
@@ -668,7 +760,9 @@ def main():
                test_device_float_config_roundtrip,
                test_personalization_keys_persist,
                test_empty_config_recovers_backup,
-               test_about_entry_and_version):
+               test_about_entry_and_version,
+               test_widget_controls_wired,
+               test_widget_tile_click_routes):
         fn()
     try:
         _cfg_after = A.CFG_PATH.read_bytes() if A.CFG_PATH.exists() else None
