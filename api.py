@@ -661,6 +661,7 @@ def _load_cfg_raw() -> dict:
             "room_icons": data.get("room_icons") or {},
             "float_widgets": data.get("float_widgets") or [],
             "desktop_floats": data.get("desktop_floats") or [],
+            "device_float": data.get("device_float") or {},
             "win_geometry": data.get("win_geometry") or [],
             "win_maximized": bool(data.get("win_maximized")),
             "shortcuts_enabled": bool(data.get("shortcuts_enabled", True)),
@@ -697,6 +698,7 @@ def _default_cfg():
         "schedules": [], "command_hotkey": "shift+q", "readonly_mode": False,
         "app_lock": {}, "voice_auto": True, "end_game_mode": "",
         "sched_last": {}, "room_icons": {}, "float_widgets": [], "desktop_floats": [],
+        "device_float": {},
         "win_geometry": [], "win_maximized": False, "shortcuts_enabled": True,
         "confirm_toggle": [], "onboarding_version": 0,
         "dashboard_style": "classic",
@@ -766,6 +768,18 @@ def _normalize_cfg(raw):
         except (TypeError, ValueError):
             continue
     base["desktop_floats"] = _floats
+    # 单设备悬浮卡：只认 {did, x, y}；没有 did 或数据坏了就当作未设置。
+    _df = _as_dict(base.get("device_float"))
+    _df_did = _as_str(_df.get("did") or "").strip()
+    if _df_did:
+        try:
+            _df_x = int(_df.get("x", 100))
+            _df_y = int(_df.get("y", 100))
+        except Exception:
+            _df_x, _df_y = 100, 100
+        base["device_float"] = {"did": _df_did, "x": _df_x, "y": _df_y}
+    else:
+        base["device_float"] = {}
     base["confirm_toggle"] = [str(x) for x in _as_list(base["confirm_toggle"])]
     base["command_hotkey"] = _as_str(base["command_hotkey"])
     base["end_game_mode"] = base["end_game_mode"] if base["end_game_mode"] in ("float", "pin", "off") else ""

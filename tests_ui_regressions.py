@@ -505,6 +505,36 @@ def test_zoom_config_roundtrip():
         shutil.rmtree(tmpdir, ignore_errors=True)
 
 
+def test_device_float_config_roundtrip():
+    """单设备悬浮卡位置记录曾经不在配置白名单里，保存后会被 load_cfg 丢掉。"""
+    import tempfile
+    import shutil
+    from pathlib import Path
+    n = A._normalize_cfg({"device_float": {"did": "d1", "x": 12, "y": 34}})
+    check(n["device_float"] == {"did": "d1", "x": 12, "y": 34},
+          "device float config normalized")
+    bad = A._normalize_cfg({"device_float": {"x": 1, "y": 2}})
+    check(bad["device_float"] == {}, "device float without did dropped")
+    old = A.CFG_PATH
+    tmpdir = tempfile.mkdtemp(prefix="jiami_float_test_")
+    A.CFG_PATH = Path(tmpdir) / "config.json"
+    try:
+        c = A.load_cfg()
+        c["device_float"] = {"did": "d1", "x": 12, "y": 34}
+        check(A.save_cfg(c) is True, "device float temp save succeeds")
+        d = A.load_cfg()
+        check(d.get("device_float") == {"did": "d1", "x": 12, "y": 34},
+              "device float survives real config save/load roundtrip")
+        c = A.load_cfg()
+        c["device_float"] = {}
+        A.save_cfg(c)
+        check(A.load_cfg().get("device_float") == {},
+              "device float removal persists")
+    finally:
+        A.CFG_PATH = old
+        shutil.rmtree(tmpdir, ignore_errors=True)
+
+
 def main():
     for fn in (test_widget_visibility, test_widget_hide_persists,
                test_widget_customization, test_widget_color_temp,
@@ -512,7 +542,8 @@ def main():
                test_observation_enriched, test_page_crossfade,
                test_header_density, test_secondary_dialogs_construct,
                test_app_lock_buttons, test_tools_widget_status,
-               test_zoom_persistence, test_zoom_config_roundtrip):
+               test_zoom_persistence, test_zoom_config_roundtrip,
+               test_device_float_config_roundtrip):
         fn()
     print("ALL UI REGRESSION FIXTURES PASSED")
 
