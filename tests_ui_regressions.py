@@ -743,6 +743,53 @@ def test_widget_tile_click_routes():
     app.processEvents()
 
 
+def test_widget_enum_brightness():
+    import types
+    prop = types.SimpleNamespace(
+        range=None,
+        value_list=[{"value": 0, "desc_zh_cn": "自动"},
+                    {"value": 1, "desc_zh_cn": "中亮"},
+                    {"value": 2, "description": "High"}])
+    rv, chs = AG.App._widget_meta_range_choices(prop)
+    check(rv == [0.0, 2.0] and
+          chs == [[0, "自动"], [1, "中亮"], [2, "高亮"]],
+          "AC enum brightness metadata gives real range + labels")
+    f = object.__new__(AG.App)
+    f.ctrl = types.SimpleNamespace(
+        dev=lambda did: types.SimpleNamespace(prop_list={"brightness": prop}))
+    f.service = types.SimpleNamespace(PROPS={})
+    check(AG.App._widget_prop_meta(f, "air1", "brightness") is prop,
+          "widget metadata helper reads real controller prop_list")
+
+    wd = DW.WidgetDetails()
+    got = []
+    wd.brightnessSet.connect(lambda v: got.append(int(v)))
+    wd.show()
+    app.processEvents()
+    wd.set_item({
+        "kind": "device", "key": "air1", "name": "空调", "on": True,
+        "online": True, "control": "power",
+        "caps": {"has_power": True, "brightness": True},
+        "props": {"on": True, "brightness": 1},
+        "ranges": {"brightness": [0, 2, 1]},
+        "choices": {"brightness": chs},
+    }, None)
+    app.processEvents()
+    check(wd._bright.maximum() == 2 and wd._bright.value() == 1,
+          "enum brightness uses option-index slider")
+    check("中亮" in wd._bright_lbl.text() and "%" not in wd._bright_lbl.text(),
+          "enum brightness label shows real option, not percent")
+    wd._bright.setValue(2)
+    app.processEvents()
+    check(got and got[-1] == 2, "enum brightness right end sends value 2")
+    wd._bright.setValue(0)
+    app.processEvents()
+    check(got[-1] == 0, "enum brightness left end sends real value 0 (自动)")
+    wd.close()
+    wd.deleteLater()
+    app.processEvents()
+
+
 def main():
     # 回归测试只能操作内存/临时配置，绝不能改用户的真实配置。这里加一道保险：
     # 内容有变化就恢复并让测试失败（防止某次漏恢复 patched load_cfg 又写回空配置）。
@@ -762,7 +809,8 @@ def main():
                test_empty_config_recovers_backup,
                test_about_entry_and_version,
                test_widget_controls_wired,
-               test_widget_tile_click_routes):
+               test_widget_tile_click_routes,
+               test_widget_enum_brightness):
         fn()
     try:
         _cfg_after = A.CFG_PATH.read_bytes() if A.CFG_PATH.exists() else None

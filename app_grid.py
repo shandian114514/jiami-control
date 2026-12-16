@@ -5147,6 +5147,82 @@ class App:
                 return x
         return "设"
 
+    def _widget_prop_meta(self, did, prop_key):
+        """挂件控制面板需要的真实属性元数据（range / value_list）。
+
+        service.PROPS 里只有 siid/piid，没有 range/value_list；以前拿它来
+        找范围永远找不到，于是空调的枚举亮度被当成 1–100% 的滑杆。
+        """
+        if not prop_key:
+            return None
+        try:
+            ctrl = getattr(self, "ctrl", None)
+            if ctrl is not None:
+                pl = ctrl.dev(str(did)).prop_list or {}
+                if isinstance(pl, dict):
+                    p = pl.get(prop_key)
+                    if p is None:
+                        _kn = str(prop_key).replace("_", "-").lower()
+                        for _k, _v in pl.items():
+                            if str(_k).replace("_", "-").lower() == _kn:
+                                p = _v
+                                break
+                    if p is not None:
+                        return p
+        except Exception:
+            pass
+        try:
+            return (((getattr(self.service, "PROPS", {}) or {}).get(str(did))
+                     or {}).get(prop_key))
+        except Exception:
+            return None
+
+    @staticmethod
+    def _widget_meta_range_choices(prop):
+        """返回 (数值范围, 枚举选项)。选项格式 [[value, 中文标签], ...]。"""
+        _pr = getattr(prop, "range", None)
+        if _pr is None and isinstance(prop, dict):
+            _pr = prop.get("range")
+        _vl = getattr(prop, "value_list", None)
+        if _vl is None and isinstance(prop, dict):
+            _vl = prop.get("value_list")
+        choices, nums = [], []
+        for _it in (_vl or []):
+            _vv = _it.get("value") if isinstance(_it, dict) else _it
+            try:
+                _fv = float(_vv)
+            except Exception:
+                continue
+            nums.append(_fv)
+            _lab = ""
+            if isinstance(_it, dict):
+                _lab = str(_it.get("desc_zh_cn")
+                           or _it.get("description") or "").strip()
+            if not _lab or _lab.lower() == "null":
+                _lab = ""
+            _lab = {"auto": "自动", "low": "低亮", "medium": "中亮",
+                    "high": "高亮", "off": "关闭", "on": "开启"}.get(
+                        _lab.lower(), _lab)
+            choices.append([int(_fv) if _fv.is_integer() else _fv, _lab])
+        if _pr is None and len(nums) >= 2:
+            _pr = [min(nums), max(nums)]
+        rv = None
+        if isinstance(_pr, (list, tuple)) and len(_pr) >= 2:
+            try:
+                rv = [float(_pr[0]), float(_pr[1])]
+                if len(_pr) >= 3:
+                    try:
+                        _st = float(_pr[2])
+                        if _st > 0:
+                            rv.append(_st)
+                    except Exception:
+                        pass
+            except Exception:
+                rv = None
+        if not (2 <= len(choices) <= 12):
+            choices = []
+        return rv, choices
+
     def _widget_catalog(self):
         """可选条目：可控设备（含联动组）+ 本地/云端场景"""
         devices, seen = [], set()
@@ -5185,6 +5261,7 @@ class App:
                 control = "none"
                 caps = None
                 ranges = {}
+                choices = {}
                 try:
                     import device_spec as _DS
                     dev = next((d for d in self._devs
@@ -5198,43 +5275,18 @@ class App:
                         control = "power"
                     if caps.target_position and props.get("position") is not None:
                         sub = "%d%%" % int(float(props.get("position")))
-                    _pmap = (getattr(self.service, "PROPS", {}) or {}).get(key) or {}
                     for _rk, _pk in (("brightness", getattr(caps, "brightness", None)),
                                      ("color_temp", getattr(caps, "color_temp", None)),
                                      ("temp", getattr(caps, "target_temp", None)),
                                      ("position", getattr(caps, "target_position", None))):
                         if not _pk:
                             continue
-                        _prop = _pmap.get(_pk)
-                        _pr = getattr(_prop, "range", None)
-                        if _pr is None and isinstance(_prop, dict):
-                            _pr = _prop.get("range")
-                        if _pr is None:
-                            _vl = getattr(_prop, "value_list", None)
-                            if _vl is None and isinstance(_prop, dict):
-                                _vl = _prop.get("value_list")
-                            _nums = []
-                            for _it in (_vl or []):
-                                _vv = _it.get("value") if isinstance(_it, dict) else _it
-                                try:
-                                    _nums.append(float(_vv))
-                                except Exception:
-                                    pass
-                            if len(_nums) >= 2:
-                                _pr = [min(_nums), max(_nums)]
-                        if isinstance(_pr, (list, tuple)) and len(_pr) >= 2:
-                            try:
-                                _rv = [float(_pr[0]), float(_pr[1])]
-                                if len(_pr) >= 3:
-                                    try:
-                                        _st = float(_pr[2])
-                                        if _st > 0:
-                                            _rv.append(_st)
-                                    except Exception:
-                                        pass
-                                ranges[_rk] = _rv
-                            except Exception:
-                                pass
+                        _prop = self._widget_prop_meta(key, _pk)
+                        _rv, _chs = self._widget_meta_range_choices(_prop)
+                        if _rv:
+                            ranges[_rk] = _rv
+                        if _chs:
+                            choices[_rk] = _chs
                 except Exception:
                     control = ("power" if it.get("on") is not None else "none")
                     log.debug("挂件能力识别失败", exc_info=True)
@@ -5264,7 +5316,7 @@ class App:
                                          "color_temp": bool(getattr(caps, "color_temp", None)),
                                          "target_temp": bool(getattr(caps, "target_temp", None)),
                                          "position": bool(getattr(caps, "target_position", None))},
-                                "ranges": ranges})
+                                "ranges": ranges, "choices": choices})
             # 总览控件里通常只有可控设备；把所有“只看”的设备（温湿度计、人体传感器等）
             # 也补进挂件清单，否则管理挂件里根本选不到。
             import device_spec as _DS2
@@ -5305,44 +5357,20 @@ class App:
                 else:
                     _onv2 = bool(_onv2)
                 ranges2 = {}
+                choices2 = {}
                 try:
-                    _pmap2 = (getattr(self.service, "PROPS", {}) or {}).get(key) or {}
                     for _rk, _pk in (("brightness", getattr(caps, "brightness", None)),
                                      ("color_temp", getattr(caps, "color_temp", None)),
                                      ("temp", getattr(caps, "target_temp", None)),
                                      ("position", getattr(caps, "target_position", None))):
                         if not _pk:
                             continue
-                        _prop = _pmap2.get(_pk)
-                        _pr = getattr(_prop, "range", None)
-                        if _pr is None and isinstance(_prop, dict):
-                            _pr = _prop.get("range")
-                        if _pr is None:
-                            _vl = getattr(_prop, "value_list", None)
-                            if _vl is None and isinstance(_prop, dict):
-                                _vl = _prop.get("value_list")
-                            _nums = []
-                            for _it in (_vl or []):
-                                _vv = _it.get("value") if isinstance(_it, dict) else _it
-                                try:
-                                    _nums.append(float(_vv))
-                                except Exception:
-                                    pass
-                            if len(_nums) >= 2:
-                                _pr = [min(_nums), max(_nums)]
-                        if isinstance(_pr, (list, tuple)) and len(_pr) >= 2:
-                            try:
-                                _rv2 = [float(_pr[0]), float(_pr[1])]
-                                if len(_pr) >= 3:
-                                    try:
-                                        _st2 = float(_pr[2])
-                                        if _st2 > 0:
-                                            _rv2.append(_st2)
-                                    except Exception:
-                                        pass
-                                ranges2[_rk] = _rv2
-                            except Exception:
-                                pass
+                        _prop = self._widget_prop_meta(key, _pk)
+                        _rv2, _chs2 = self._widget_meta_range_choices(_prop)
+                        if _rv2:
+                            ranges2[_rk] = _rv2
+                        if _chs2:
+                            choices2[_rk] = _chs2
                 except Exception:
                     ranges2 = {}
                 devices.append({"kind": "device", "key": key, "did": key,
@@ -5355,7 +5383,7 @@ class App:
                                          "color_temp": bool(getattr(caps, "color_temp", None)),
                                          "target_temp": bool(getattr(caps, "target_temp", None)),
                                          "position": bool(getattr(caps, "target_position", None))},
-                                "ranges": ranges2})
+                                "ranges": ranges2, "choices": choices2})
         except Exception:
             log.debug("挂件设备清单失败", exc_info=True)
         scenes = []
@@ -6162,7 +6190,12 @@ class App:
             caps = _DS.safe_parse(dev, self.cache.get(str(key)) or {})
             if prop == "brightness":
                 real = str(getattr(caps, "brightness", "") or "brightness")
-                label = "%s：亮度 %d%%" % (name, int(value))
+                _bl = "亮度 %d%%" % int(value)
+                for _c in ((item.get("choices") or {}).get("brightness") or []):
+                    if int(_c[0]) == int(value):
+                        _bl = "亮度 %s" % (str(_c[1] or "") or str(_c[0]))
+                        break
+                label = "%s：%s" % (name, _bl)
             elif prop == "color_temp":
                 real = str(getattr(caps, "color_temp", "") or "color-temperature")
                 label = "%s：色温 %dK" % (name, int(value))

@@ -146,6 +146,7 @@ class WidgetDetails(QDialog):
         self._temp_step = 0.5
         self._bright_min, self._bright_max = 1, 100
         self._bright_step = 1
+        self._bright_choices = []
         self._ct_min, self._ct_max = 2700, 6500
         self._ct_step = 100
         self._pos_min, self._pos_max = 0, 100
@@ -239,9 +240,9 @@ class WidgetDetails(QDialog):
         self._bright = QSlider(Qt.Orientation.Horizontal, self._bright_row)
         self._bright.setRange(1, 100)
         self._bright.valueChanged.connect(
-            lambda v: self._bright_lbl.setText("亮度 %d%%" % int(v)))
+            lambda v: self._bright_lbl.setText(self._bright_text(v)))
         self._bright.sliderReleased.connect(
-            lambda: self.brightnessSet.emit(int(self._bright.value())))
+            lambda: self.brightnessSet.emit(int(self._bright_actual(self._bright.value()))))
         self._bright.valueChanged.connect(
             lambda v: self._slider_commit(self._bright, v, "brightness"))
         _br.addWidget(self._bright)
@@ -287,6 +288,29 @@ class WidgetDetails(QDialog):
 
     def _accent(self):
         return widget_accent(getattr(self, "_accent_key", "blue"))
+
+    def _bright_actual(self, index):
+        """滑杆的枚举选项索引 → 设备真实值；普通亮度仍是 1–100 百分比。"""
+        try:
+            index = int(index)
+        except Exception:
+            index = 0
+        if self._bright_choices and 0 <= index < len(self._bright_choices):
+            try:
+                return int(self._bright_choices[index][0])
+            except Exception:
+                pass
+        return index
+
+    def _bright_text(self, value):
+        try:
+            index = int(value)
+        except Exception:
+            index = 0
+        if self._bright_choices and 0 <= index < len(self._bright_choices):
+            _lab = str(self._bright_choices[index][1] or "")
+            return "亮度：%s" % (_lab or str(self._bright_choices[index][0]))
+        return "亮度 %d%%" % index
 
     def set_accent(self, name):
         self._accent_key = (str(name) if str(name) in WIDGET_ACCENTS else "blue")
@@ -366,6 +390,15 @@ class WidgetDetails(QDialog):
         self._pos_min, self._pos_max = 0, 100
         self._pos_step = 1
         _ranges = dict(it.get("ranges") or {})
+        self._bright_choices = []
+        try:
+            _bch = []
+            for _c in ((it.get("choices") or {}).get("brightness") or []):
+                _bch.append([int(_c[0]), str(_c[1] or "")])
+            if 2 <= len(_bch) <= 12:
+                self._bright_choices = _bch
+        except Exception:
+            self._bright_choices = []
         try:
             if "temp" in _ranges:
                 self._temp_min = float(_ranges["temp"][0])
@@ -434,13 +467,25 @@ class WidgetDetails(QDialog):
                 except Exception:
                     _bv = 1
                 if not self._bright.isSliderDown():
-                    self._bright.setRange(self._bright_min, self._bright_max)
-                    self._bright.setSingleStep(self._bright_step)
-                    self._bright.blockSignals(True); self._bright.setValue(
-                        max(self._bright_min, min(self._bright_max, _bv)))
-                    self._bright.blockSignals(False)
-                    self._bright_lbl.setText("亮度 %d%%" % max(
-                        self._bright_min, min(self._bright_max, _bv)))
+                    if self._bright_choices:
+                        # 空调的“亮度”是 自动/中亮/高亮 的枚举，不是 1–100%。
+                        self._bright.setRange(0, len(self._bright_choices) - 1)
+                        self._bright.setSingleStep(1)
+                        _bi = min(range(len(self._bright_choices)),
+                                  key=lambda i: abs(
+                                      float(self._bright_choices[i][0]) - float(_bv)))
+                        self._bright.blockSignals(True)
+                        self._bright.setValue(_bi)
+                        self._bright.blockSignals(False)
+                        self._bright_lbl.setText(self._bright_text(_bi))
+                    else:
+                        self._bright.setRange(self._bright_min, self._bright_max)
+                        self._bright.setSingleStep(self._bright_step)
+                        self._bright.blockSignals(True); self._bright.setValue(
+                            max(self._bright_min, min(self._bright_max, _bv)))
+                        self._bright.blockSignals(False)
+                        self._bright_lbl.setText("亮度 %d%%" % max(
+                            self._bright_min, min(self._bright_max, _bv)))
             _ck = next((k for k in ("color_temperature", "color-temperature",
                                     "color_temp", "color-temp")
                         if props.get(k) is not None), None)
@@ -595,6 +640,8 @@ class WidgetDetails(QDialog):
             self.positionSet.emit(int(value))
         elif kind == "color_temp":
             self.colorTempSet.emit(int(value))
+        elif kind == "brightness":
+            self.brightnessSet.emit(int(self._bright_actual(value)))
         else:
             self.brightnessSet.emit(int(value))
 
