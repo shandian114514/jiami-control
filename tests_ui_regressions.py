@@ -391,12 +391,35 @@ def test_secondary_dialogs_construct():
         app.processEvents()
 
 
+def test_app_lock_buttons():
+    from PySide6.QtWidgets import QPushButton
+    import app_lock
+    s = app_lock.SetPasswordDialog(None)
+    s.pw1.setText("abcd")
+    s.pw2.setText("abcd")
+    btn = [b for b in s.findChildren(QPushButton) if b.text() == "保存"][0]
+    btn.click()
+    app.processEvents()
+    check(s.result() == 1 and s.password() == "abcd",
+          "app-lock password dialog save button accepts")
+    rec = app_lock.make_hash("abcd")
+    rec["enabled"] = True
+    u = app_lock.UnlockDialog(rec, None)
+    u.pw.setText("abcd")
+    btn = [b for b in u.findChildren(QPushButton) if b.text() == "解锁"][0]
+    btn.click()
+    app.processEvents()
+    check(u.result() == 1, "app-lock unlock button accepts correct password")
+    s.close(); s.deleteLater(); u.close(); u.deleteLater()
+
+
 def main():
     for fn in (test_widget_visibility, test_widget_hide_persists,
                test_widget_customization, test_widget_color_temp,
                test_drawer_scrolls_long_body, test_scheduler_target_sync,
                test_observation_enriched, test_page_crossfade,
-               test_header_density, test_secondary_dialogs_construct):
+               test_header_density, test_secondary_dialogs_construct,
+               test_app_lock_buttons):
         fn()
     print("ALL UI REGRESSION FIXTURES PASSED")
 
