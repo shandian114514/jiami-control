@@ -790,6 +790,35 @@ def test_widget_enum_brightness():
     app.processEvents()
 
 
+def test_widget_enum_rows():
+    from PySide6.QtWidgets import QLabel
+    wd = DW.WidgetDetails()
+    wd.set_item({
+        "kind": "device", "key": "air1", "name": "小米巨省电空调", "on": True,
+        "online": True, "control": "power",
+        "caps": {"has_power": True, "target_temp": True, "brightness": True},
+        "props": {"on": True, "temp": 25, "cur_temp": 27.5, "mode": 2,
+                  "fan": 1, "brightness": 1, "watt": 12},
+        "ranges": {"temp": [17, 30, 1], "brightness": [0, 2, 1]},
+        "choices": {"brightness": [[0, "自动"], [1, "中亮"], [2, "高亮"]],
+                    "mode": [[2, "制冷"], [3, "除湿"], [4, "风扇"], [5, "制热"]],
+                    "fan": [[0, "自动"], [1, "一档"], [2, "二档"]]},
+    }, None)
+    app.processEvents()
+    rows = []
+    for i in range(wd._rows.count()):
+        w = wd._rows.itemAt(i).widget()
+        if w is not None:
+            rows.append([x.text() for x in w.findChildren(QLabel)])
+    flat = [" ".join(r) for r in rows]
+    check("目标温度 25°C" in flat, "AC details labels target temperature correctly")
+    check("模式 制冷" in flat and "风速 一档" in flat,
+          "AC details converts raw mode/fan enum values to labels")
+    check("亮度 中亮" in flat and "亮度 1%" not in flat,
+          "AC details row shows brightness enum label, not percent")
+    wd.close(); wd.deleteLater(); app.processEvents()
+
+
 def main():
     # 回归测试只能操作内存/临时配置，绝不能改用户的真实配置。这里加一道保险：
     # 内容有变化就恢复并让测试失败（防止某次漏恢复 patched load_cfg 又写回空配置）。
@@ -810,7 +839,7 @@ def main():
                test_about_entry_and_version,
                test_widget_controls_wired,
                test_widget_tile_click_routes,
-               test_widget_enum_brightness):
+               test_widget_enum_brightness, test_widget_enum_rows):
         fn()
     try:
         _cfg_after = A.CFG_PATH.read_bytes() if A.CFG_PATH.exists() else None

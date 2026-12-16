@@ -5278,7 +5278,9 @@ class App:
                     for _rk, _pk in (("brightness", getattr(caps, "brightness", None)),
                                      ("color_temp", getattr(caps, "color_temp", None)),
                                      ("temp", getattr(caps, "target_temp", None)),
-                                     ("position", getattr(caps, "target_position", None))):
+                                     ("position", getattr(caps, "target_position", None)),
+                                     ("mode", "mode"),
+                                     ("fan", getattr(caps, "fan", None) or "fan-level")):
                         if not _pk:
                             continue
                         _prop = self._widget_prop_meta(key, _pk)
@@ -5362,7 +5364,9 @@ class App:
                     for _rk, _pk in (("brightness", getattr(caps, "brightness", None)),
                                      ("color_temp", getattr(caps, "color_temp", None)),
                                      ("temp", getattr(caps, "target_temp", None)),
-                                     ("position", getattr(caps, "target_position", None))):
+                                     ("position", getattr(caps, "target_position", None)),
+                                     ("mode", "mode"),
+                                     ("fan", getattr(caps, "fan", None) or "fan-level")):
                         if not _pk:
                             continue
                         _prop = self._widget_prop_meta(key, _pk)

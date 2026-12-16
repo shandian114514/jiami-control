@@ -368,7 +368,31 @@ class WidgetDetails(QDialog):
                 w.setParent(None)
                 w.deleteLater()
         props = dict(it.get("props") or {})
-        rows = _DP.rows(props)
+        # 行内也按真实枚举显示（模式 2 → 制冷，风速 1 → 一档，空调亮度 1 → 中亮）。
+        _choice_map = it.get("choices") or {}
+        _disp_props = dict(props)
+        try:
+            for _ck, _clist in _choice_map.items():
+                _cval = props.get(_ck)
+                if _cval is None:
+                    continue
+                try:
+                    _cf = float(_cval)
+                except Exception:
+                    continue
+                for _c in (_clist or []):
+                    try:
+                        if abs(float(_c[0]) - _cf) < 1e-9:
+                            _disp_props[_ck] = str(_c[1] or _c[0])
+                            break
+                    except Exception:
+                        continue
+        except Exception:
+            _disp_props = dict(props)
+        rows = _DP.rows(_disp_props)
+        if (it.get("caps") or {}).get("target_temp"):
+            rows = [("目标温度" if _lab == "温度" else _lab, _val)
+                    for _lab, _val in rows]
         for label, value in rows:
             self._row(label, value)
         if not rows:
