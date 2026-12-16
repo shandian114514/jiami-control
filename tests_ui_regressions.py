@@ -328,12 +328,75 @@ def test_header_density():
     p.close()
 
 
+def test_secondary_dialogs_construct():
+    """二级面板构造冒烟：脏/空数据也不能在构造时抛异常。"""
+    from scheduler import ScheduleDialog
+    from personalize_dialog import PersonalizeDialog
+    from record_dialog import RecordDialog
+    from about_dialog import AboutDialog
+    from sponsor_dialog import SponsorDialog
+    from restart_dialog import RestartDialog
+    from relation_dialog import RelationDialog, RelationHelp, RenameDialog
+    from scene_detail import SceneDetail
+    from build_page import BuildPage
+    from device_float import DeviceCardPicker
+    from app_lock import SetPasswordDialog, UnlockDialog
+    import grid_ui as G
+
+    class _Log:
+        def all(self):
+            return []
+
+    factories = [
+        ("scheduler", lambda: ScheduleDialog([], [], [])),
+        ("scheduler-data", lambda: ScheduleDialog(
+            [{"id": "x", "time": "08:00", "repeat": "daily", "name": "灯",
+              "action": "on", "kind": "device", "target": "d1"}],
+            [{"did": "d1", "name": "灯"}], [{"id": "s1", "name": "回家"}])),
+        ("personalize", lambda: PersonalizeDialog({})),
+        ("record", lambda: RecordDialog(_Log(), None)),
+        ("about", lambda: AboutDialog(None)),
+        ("sponsor", lambda: SponsorDialog(None)),
+        ("restart", lambda: RestartDialog(None)),
+        ("relation", lambda: RelationDialog(
+            None, "灯", [{"did": "l1", "name": "客厅灯"}],
+            [{"did": "s1", "name": "开关"}], None, [], lambda t, p: None)),
+        ("relation-help", lambda: RelationHelp(None)),
+        ("rename", lambda: RenameDialog(None, "灯", lambda x: None)),
+        ("scene-detail", lambda: SceneDetail(
+            {"name": "回家", "local": True,
+             "actions": [{"did": "d1", "name": "灯", "key": "on",
+                          "kind": "bool", "value": True}]},
+            lambda s: None, None)),
+        ("build", lambda: BuildPage(None)),
+        ("card-picker", lambda: DeviceCardPicker(
+            [{"did": "d1", "name": "空调", "room": "客厅"}], None)),
+        ("end-game", lambda: G.EndGameModeDialog(None)),
+        ("app-lock-set", lambda: SetPasswordDialog(None)),
+        ("app-lock-unlock", lambda: UnlockDialog(
+            {"salt": "aa", "hash": "bb"}, None)),
+    ]
+    for name, factory in factories:
+        d = None
+        try:
+            d = factory()
+            check(d is not None, "secondary dialog constructs: " + name)
+        finally:
+            if d is not None:
+                try:
+                    d.close()
+                    d.deleteLater()
+                except Exception:
+                    pass
+        app.processEvents()
+
+
 def main():
     for fn in (test_widget_visibility, test_widget_hide_persists,
                test_widget_customization, test_widget_color_temp,
                test_drawer_scrolls_long_body, test_scheduler_target_sync,
                test_observation_enriched, test_page_crossfade,
-               test_header_density):
+               test_header_density, test_secondary_dialogs_construct):
         fn()
     print("ALL UI REGRESSION FIXTURES PASSED")
 
