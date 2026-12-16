@@ -280,6 +280,7 @@ class WidgetDetails(QDialog):
         _cl.addWidget(self._temp_row)
         self._lay.addWidget(self._ctl_box)
         self._ctl_box.hide()
+        self._refresh_slider_styles()
         c = _palette()
         self._card.setStyleSheet(
             f"#wdCard{{background:{c['card']};border:1px solid {c['line']};border-radius:16px;}}")
@@ -319,8 +320,32 @@ class WidgetDetails(QDialog):
             self._badge.setStyleSheet(
                 f"background:rgba({ac.red()},{ac.green()},{ac.blue()},28);"
                 f"color:{ac.name()};border-radius:8px;font-size:11px;font-weight:700;")
+            self._refresh_slider_styles()
             if self._item is not None:
                 self.set_item(self._item)
+        except Exception:
+            pass
+
+    def _slider_qss(self):
+        ac = self._accent().name()
+        return (
+            "QSlider::groove:horizontal{height:6px;border-radius:3px;"
+            "background:rgba(140,150,170,70);}"
+            f"QSlider::sub-page:horizontal{{background:{ac};border-radius:3px;}}"
+            "QSlider::handle:horizontal{width:16px;height:16px;margin:-5px 0;"
+            "border-radius:8px;background:#FFFFFF;border:1px solid #C9D0DB;}"
+            "QSlider::sub-page:horizontal:disabled{background:#AEB8C8;}"
+            "QSlider::handle:horizontal:disabled{background:#E4E8EF;"
+            "border:1px solid #AEB8C8;}")
+
+    def _refresh_slider_styles(self):
+        try:
+            qss = self._slider_qss()
+            for _s in (getattr(self, "_pos_slider", None),
+                       getattr(self, "_bright", None),
+                       getattr(self, "_ct_slider", None)):
+                if _s is not None:
+                    _s.setStyleSheet(qss)
         except Exception:
             pass
 

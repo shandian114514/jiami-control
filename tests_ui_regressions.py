@@ -785,6 +785,13 @@ def test_widget_enum_brightness():
     wd._bright.setValue(0)
     app.processEvents()
     check(got[-1] == 0, "enum brightness left end sends real value 0 (自动)")
+    check(wd._bright.styleSheet() == wd._pos_slider.styleSheet()
+          == wd._ct_slider.styleSheet(),
+          "widget sliders share one accent-aware style")
+    wd.set_accent("rose")
+    check(wd._bright.styleSheet() == wd._pos_slider.styleSheet()
+          and "#db2777" in wd._bright.styleSheet().lower(),
+          "widget slider style follows accent change")
     wd.close()
     wd.deleteLater()
     app.processEvents()
