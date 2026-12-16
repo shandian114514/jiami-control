@@ -779,7 +779,11 @@ class App:
         try:
             if getattr(self, "_restore_maximized", False):
                 self.win.showMaximized()
-            elif self.win.isMinimized():
+            else:
+                # 不要只信 Qt 的 isMinimized()：从某些快捷方式/后台启动时，
+                # Windows 会用 STARTUPINFO 把窗口置为原生最小化，而 Qt 的
+                # windowState 此时不一定已同步成 WindowMinimized，旧判断会跳过。
+                # 非最大化偏好一律显式 showNormal()，把窗口真正唤出来。
                 self.win.showNormal()
         except Exception:
             pass
