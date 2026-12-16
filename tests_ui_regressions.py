@@ -598,6 +598,11 @@ def test_empty_config_recovers_backup():
               "empty config recovers previous settings from .bak")
         check(c.get("dashboard_style") == "classic",
               "empty config recovery uses backup snapshot, not defaults")
+        check(A.save_cfg(c) is True,
+              "save allowed after empty-config backup recovery")
+        import json
+        check(json.loads(A.CFG_PATH.read_text("utf-8")).get("theme") == "dark",
+              "next save rebuilds empty main config from recovered snapshot")
     finally:
         A.CFG_PATH = old
         shutil.rmtree(tmpdir, ignore_errors=True)
