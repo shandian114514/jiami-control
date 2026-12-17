@@ -48,7 +48,7 @@ except Exception as _import_err:
 
 APP_NAME = "嘉米智控"
 APP_ID = "JiaMiControl"
-APP_VER = "1.1.10"
+APP_VER = "1.1.11"
 PUBLISHER = "Lightning"
 EXE_NAME = "嘉米智控.exe"
 UNINST_EXE = "卸载嘉米智控.exe"
@@ -109,6 +109,16 @@ def make_shortcut(lnk_path: Path, target: Path, icon: Path = None, workdir: Path
     if icon and icon.exists():
         sc.IconLocation = str(icon)
     sc.Save()
+
+
+def refresh_shell_icons():
+    """让资源管理器丢弃旧图标缓存（配合版本化图标路径使用）。"""
+    try:
+        import ctypes
+        # SHCNE_ASSOCCHANGED：让 shell 重新读取文件/快捷方式图标
+        ctypes.windll.shell32.SHChangeNotify(0x08000000, 0x0000, None, None)
+    except Exception:
+        pass
 
 
 def write_uninstall_bat(target: Path):
@@ -275,6 +285,16 @@ def do_install(target: Path, desktop_shortcut=True, startmenu_shortcut=True,
         icon = target / "assets" / "app.ico"
         if not icon.exists():
             icon = target / "_internal" / "assets" / "app.ico"
+        # Windows 的图标缓存按「图标路径」缓存。安装覆盖同名 app.ico 时，
+        # 桌面/开始菜单仍会显示旧图标。这里为每个版本生成独立文件名的图标，
+        # 让快捷方式指向新路径，旧缓存自然失效。
+        try:
+            _versioned_icon = icon.parent / ("app_%s.ico" % APP_VER)
+            if _versioned_icon.resolve() != icon.resolve():
+                shutil.copyfile(icon, _versioned_icon)
+            icon = _versioned_icon
+        except Exception:
+            pass
         app_exe = target / EXE_NAME
         _shortcut_errors = []
         def _safe_shortcut(label, path):
@@ -323,6 +343,7 @@ def do_install(target: Path, desktop_shortcut=True, startmenu_shortcut=True,
             write_uninstall_registry(target, target / "uninstall.bat")
         except Exception as e:
             _shortcut_errors.append(f"卸载登记: {e}")
+        refresh_shell_icons()
         return True, ("；".join(_shortcut_errors) if _shortcut_errors else "")
     except Exception as e:
         try:
