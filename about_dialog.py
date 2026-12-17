@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QHBoxLayout,
                                QWidget)
 from qfluentwidgets import isDarkTheme
 
-APP_VERSION = "1.1.8"
+APP_VERSION = "1.1.9"
 REPO_URL = "https://github.com/shandian114514/jiami-control"
 RELEASES_URL = REPO_URL + "/releases"
 
@@ -47,7 +47,7 @@ def _version(name: str, fallback: str = "—") -> str:
 
 class _Section(QFrame):
     def __init__(self, title: str, body: str, c: dict, parent=None,
-                 expanded: bool = True):
+                 expanded: bool = False):
         super().__init__(parent)
         self._title_text = title
         self._expanded = bool(expanded)
@@ -61,7 +61,7 @@ class _Section(QFrame):
         self._title_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._title_btn.setStyleSheet(
             f"QPushButton{{background:transparent;border:none;text-align:left;"
-            f"color:{c['text']};font-size:13px;font-weight:700;padding:0;}}"
+            f"color:{c['text']};font-size:14px;font-weight:700;padding:2px 0;}}"
             f"QPushButton:hover{{color:{c['accent']};}}")
         self._title_btn.clicked.connect(self.toggle)
         lay.addWidget(self._title_btn)
@@ -70,7 +70,7 @@ class _Section(QFrame):
         self._body_label.setTextFormat(Qt.TextFormat.RichText)
         self._body_label.setStyleSheet(
             f"background:transparent;border:none;color:{c['sub']};"
-            "font-size:11.5px;line-height:1.65;")
+            "font-size:12px;line-height:1.65;")
         self._body_label.setVisible(self._expanded)
         lay.addWidget(self._body_label)
         self._sync_header()
@@ -109,8 +109,8 @@ class AboutDialog(QDialog):
         try:
             scr = QApplication.primaryScreen() or self.screen()
             av = scr.availableGeometry()
-            self.resize(min(860, max(620, av.width() - 60)),
-                        min(760, max(430, av.height() - 60)))
+            self.resize(min(820, max(620, av.width() - 60)),
+                        min(640, max(430, av.height() - 60)))
         except Exception:
             self.resize(860, 760)
 
@@ -317,7 +317,7 @@ class AboutDialog(QDialog):
         lay.addWidget(hint)
         self._sections = []
         for _i, (title, text) in enumerate(sections):
-            layer = _Section(title, text, c, holder, expanded=(_i == 0))
+            layer = _Section(title, text, c, holder)
             self._sections.append(layer)
             lay.addWidget(layer)
         lay.addStretch(1)

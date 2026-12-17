@@ -641,8 +641,9 @@ def test_about_entry_and_version():
     d = AboutDialog(None)
     check(len(getattr(d, "_sections", [])) >= 4,
           "About-Safety sections are collapsible")
-    check(d._sections[0]._expanded and not d._sections[1]._expanded,
-          "only first About section expands by default")
+    check(all(not s._expanded for s in d._sections),
+          "all About sections start collapsed for a clean first view")
+    check(d.height() <= 640, "About dialog starts compact")
     d._sections[1]._title_btn.click()
     app.processEvents()
     check(d._sections[1]._expanded
