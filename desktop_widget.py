@@ -423,10 +423,35 @@ class WidgetDetails(QDialog):
                         continue
         except Exception:
             _disp_props = dict(props)
-        rows = _DP.rows(_disp_props)
-        if (it.get("caps") or {}).get("target_temp"):
-            rows = [("目标温度" if _lab == "温度" else _lab, _val)
-                    for _lab, _val in rows]
+        # 挂件属性窗只放「有用的当前读数」。设备原始属性里有 on-2 / on-6
+        # 这类多路开关内部字段、以及亮度/色温/开合/目标温度这些下面控件
+        # 已经承载的项，绝不能把整个 props 原样铺成文字列表。
+        _caps0 = dict(it.get("caps") or {})
+        _summary_allow = {
+            "cur-temp", "current-temp", "temperature", "temperature-value",
+            "hum", "humidity", "pm25", "pm10", "co2", "tvoc",
+            "illuminance", "lux", "watt", "power", "electric-power",
+            "energy", "power-consumption", "voltage", "current",
+            "battery", "battery-level", "water-level", "remaining",
+            "filter-life", "air-quality", "heart-rate", "steps", "distance",
+            "lock-state", "door-state", "contact", "smoke", "motion",
+            "mode", "fan", "fan-speed", "fan-level", "speed", "rpm",
+        }
+        if not _caps0.get("target_temp"):
+            _summary_allow.add("temp")
+        _summary_props = {}
+        for _k, _v in _disp_props.items():
+            _kn = str(_k).replace("_", "-").lower()
+            if _kn == "on" or _kn.startswith("on-"):
+                continue
+            if _kn in ("brightness", "brightness-level", "color-temp",
+                       "color-temperature", "color_temperature",
+                       "position", "target-position", "target_position",
+                       "target-temp", "target-temperature"):
+                continue
+            if _kn in _summary_allow:
+                _summary_props[_k] = _v
+        rows = _DP.rows(_summary_props)
         for label, value in rows:
             self._row(label, value)
         if not rows:

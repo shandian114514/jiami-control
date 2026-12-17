@@ -823,8 +823,9 @@ def test_widget_enum_rows():
         "kind": "device", "key": "air1", "name": "小米巨省电空调", "on": True,
         "online": True, "control": "power",
         "caps": {"has_power": True, "target_temp": True, "brightness": True},
-        "props": {"on": True, "temp": 25, "cur_temp": 27.5, "mode": 2,
-                  "fan": 1, "brightness": 1, "watt": 12},
+        "props": {"on": True, "on-2": True, "on-6": False, "temp": 25,
+                  "cur_temp": 27.5, "mode": 2, "fan": 1,
+                  "brightness": 1, "watt": 12},
         "ranges": {"temp": [17, 30, 1], "brightness": [0, 2, 1]},
         "choices": {"brightness": [[0, "自动"], [1, "中亮"], [2, "高亮"]],
                     "mode": [[2, "制冷"], [3, "除湿"], [4, "风扇"], [5, "制热"]],
@@ -837,11 +838,16 @@ def test_widget_enum_rows():
         if w is not None:
             rows.append([x.text() for x in w.findChildren(QLabel)])
     flat = [" ".join(r) for r in rows]
-    check("目标温度 25°C" in flat, "AC details labels target temperature correctly")
+    check("当前温度 27.5°C" in flat,
+          "AC details keeps the useful room-temperature reading")
     check("模式 制冷" in flat and "风速 一档" in flat,
           "AC details converts raw mode/fan enum values to labels")
-    check("亮度 中亮" in flat and "亮度 1%" not in flat,
-          "AC details row shows brightness enum label, not percent")
+    check(not any("on 2" in s.lower() or "on 6" in s.lower()
+                  or "on-2" in s.lower() or "on-6" in s.lower() for s in flat),
+          "AC details hides raw multi-gang on-2/on-6 fields")
+    check(not any(s.startswith("亮度") or s.startswith("目标温度")
+                  for s in flat),
+          "AC details does not duplicate controls (brightness/target temp) as rows")
     wd.close(); wd.deleteLater(); app.processEvents()
 
 
