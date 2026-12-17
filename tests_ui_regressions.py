@@ -644,12 +644,30 @@ def test_about_entry_and_version():
     check(all(not s._expanded for s in d._sections),
           "all About sections start collapsed for a clean first view")
     check(d.height() <= 640, "About dialog starts compact")
+    check(d._logo.pixmap().width() >= 68,
+          "About uses the crisp high-resolution brand icon")
     d._sections[1]._title_btn.click()
     app.processEvents()
     check(d._sections[1]._expanded
           and not d._sections[1]._body_label.isHidden(),
           "clicking About section title expands its text")
     d.close(); d.deleteLater(); app.processEvents()
+
+
+def test_brand_icons_use_new_tile():
+    """所有显示用品牌图标都应是新的深色圆角房子闪电标，不能再混旧轨道图。"""
+    from pathlib import Path
+    from PySide6.QtGui import QPixmap
+    root = Path(__file__).with_name("assets")
+    for name in ("logo_icon.png", "logo_icon_white.png", "logo_icon_with_dot.png",
+                 "logo_nav.png", "logo_nav_white.png", "logo_shell_256.png"):
+        pm = QPixmap(str(root / name))
+        check(not pm.isNull(), "brand icon exists: " + name)
+        img = pm.toImage()
+        c = img.pixelColor(img.width() // 2, img.height() // 2)
+        check(c.alpha() > 200 and c.red() > 200 and c.green() > 200
+              and c.blue() > 200,
+              "brand icon is the new white-house-on-dark tile: " + name)
 
 
 def test_widget_controls_wired():
@@ -863,6 +881,7 @@ def main():
                test_personalization_keys_persist,
                test_empty_config_recovers_backup,
                test_about_entry_and_version,
+               test_brand_icons_use_new_tile,
                test_widget_controls_wired,
                test_widget_tile_click_routes,
                test_widget_enum_brightness, test_widget_enum_rows,

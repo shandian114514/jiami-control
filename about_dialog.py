@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QHBoxLayout,
                                QWidget)
 from qfluentwidgets import isDarkTheme
 
-APP_VERSION = "1.1.9"
+APP_VERSION = "1.1.10"
 REPO_URL = "https://github.com/shandian114514/jiami-control"
 RELEASES_URL = REPO_URL + "/releases"
 
@@ -51,8 +51,9 @@ class _Section(QFrame):
         super().__init__(parent)
         self._title_text = title
         self._expanded = bool(expanded)
+        self.setObjectName("aboutSection")
         self.setStyleSheet(
-            f"QFrame{{background:{c['card']};border:1px solid {c['line']};"
+            f"QFrame#aboutSection{{background:{c['card']};border:1px solid {c['line']};"
             "border-radius:14px;}")
         lay = QVBoxLayout(self)
         lay.setContentsMargins(16, 13, 16, 14)
@@ -167,59 +168,61 @@ class AboutDialog(QDialog):
     def _left(self):
         c = self._c
         box = QFrame(self)
-        box.setFixedWidth(230)
+        box.setObjectName("aboutBrandCard")
+        box.setFixedWidth(220)
         box.setStyleSheet(
-            f"QFrame{{background:{c['card']};border:1px solid {c['line']};"
+            f"QFrame#aboutBrandCard{{background:{c['card']};border:1px solid {c['line']};"
             "border-radius:16px;}")
         lay = QVBoxLayout(box)
-        lay.setContentsMargins(16, 16, 16, 16)
-        lay.setSpacing(4)
+        lay.setContentsMargins(18, 22, 18, 18)
+        lay.setSpacing(0)
 
         logo = QLabel(box)
-        logo.setFixedSize(46, 46)
-        ico = Path(__file__).with_name("assets") / "app.ico"
-        if ico.exists():
+        self._logo = logo
+        logo.setFixedHeight(70)
+        logo.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter)
+        # 直接用高分辨率品牌图标（1024px 源），不要在 42px 上再从低清 ICO 取图。
+        icon_path = Path(__file__).with_name("assets") / "logo_icon.png"
+        if icon_path.exists():
             from PySide6.QtGui import QPixmap
-            pm = QPixmap(str(ico))
+            pm = QPixmap(str(icon_path))
             if not pm.isNull():
-                logo.setPixmap(pm.scaled(42, 42, Qt.AspectRatioMode.KeepAspectRatio,
+                logo.setPixmap(pm.scaled(68, 68, Qt.AspectRatioMode.KeepAspectRatio,
                                          Qt.TransformationMode.SmoothTransformation))
         lay.addWidget(logo)
+        lay.addSpacing(9)
 
         name = QLabel("嘉米智控", box)
+        name.setAlignment(Qt.AlignmentFlag.AlignHCenter)
         name.setStyleSheet(
-            f"background:transparent;color:{c['text']};font-size:17px;"
+            f"background:transparent;color:{c['text']};font-size:19px;"
             "font-weight:800;")
         lay.addWidget(name)
+        lay.addSpacing(3)
+
+        tagline = QLabel("米家设备桌面控制端", box)
+        tagline.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+        tagline.setStyleSheet(
+            f"background:transparent;color:{c['sub']};font-size:10.5px;")
+        lay.addWidget(tagline)
+        lay.addSpacing(7)
 
         ver = QLabel(f"v{APP_VERSION}  ·  第三方非官方", box)
+        ver.setAlignment(Qt.AlignmentFlag.AlignHCenter)
         ver.setStyleSheet(
             f"background:transparent;color:{c['sub']};font-size:10px;")
         lay.addWidget(ver)
 
-        pill = QLabel("GPL-3.0  ·  Windows x64", box)
-        pill.setStyleSheet(
-            f"background:{c['soft']};color:{c['accent']};"
-            f"border:1px solid {c['line']};border-radius:7px;"
-            "padding:5px 7px;font-size:9.5px;")
-        lay.addWidget(pill)
-        lay.addSpacing(8)
-
-        rows = [
-            ("运行环境", f"Python {platform.python_version()}"),
-            ("界面框架", "PySide6 " + _version("PySide6", "6.x")),
-            ("组件库", "qfluentwidgets " + _version("qfluentwidgets", "1.x")),
-            ("系统", "Windows 10/11 x64"),
-        ]
-        for k, v in rows:
-            row = QLabel(f"<span style='color:{c['sub']}'>{k}</span><br>"
-                         f"<span style='color:{c['text']}'>{v}</span>", box)
-            row.setTextFormat(Qt.TextFormat.RichText)
-            row.setStyleSheet("background:transparent;font-size:9.5px;")
-            lay.addWidget(row)
-
+        # 留白，不要再把四行运行环境和标签堆在窄栏里。
         lay.addStretch(1)
+        lic = QLabel("GPL-3.0  ·  Windows x64", box)
+        lic.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+        lic.setStyleSheet(
+            f"background:transparent;color:{c['sub']};font-size:10px;")
+        lay.addWidget(lic)
+        lay.addSpacing(10)
         lay.addWidget(self._button("打开发布页", RELEASES_URL, c, primary=True))
+        lay.addSpacing(7)
         lay.addWidget(self._button("查看源码", REPO_URL, c))
         return box
 
@@ -230,13 +233,19 @@ class AboutDialog(QDialog):
     def _button(self, text, target, c, primary=False, local=False):
         b = QPushButton(text, self)
         b.setCursor(Qt.CursorShape.PointingHandCursor)
-        b.setFixedHeight(30)
-        b.setStyleSheet(
-            f"QPushButton{{background:{c['accent'] if primary else 'transparent'};"
-            f"color:{'#07101F' if primary else c['text']};"
-            f"border:1px solid {c['line']};border-radius:8px;"
-            "padding:5px 8px;font-size:10px;}"
-            "QPushButton:hover{opacity:.85;}")
+        b.setFixedHeight(34)
+        if primary:
+            fg = "#07101F" if isDarkTheme() else "#FFFFFF"
+            b.setStyleSheet(
+                f"QPushButton{{background:{c['accent']};color:{fg};"
+                "border:none;border-radius:10px;padding:6px 8px;font-size:11.5px;"
+                "font-weight:600;}")
+        else:
+            b.setStyleSheet(
+                f"QPushButton{{background:transparent;color:{c['text']};"
+                f"border:1px solid {c['line']};border-radius:10px;"
+                "padding:6px 8px;font-size:11px;}"
+                f"QPushButton:hover{{border-color:{c['accent']};color:{c['accent']};}}")
         if local:
             b.clicked.connect(lambda: QDesktopServices.openUrl(
                 QUrl.fromLocalFile(target)))
@@ -301,7 +310,11 @@ class AboutDialog(QDialog):
              "PySide6 / Qt 使用 LGPL-3.0；qfluentwidgets 使用 GPL-3.0；"
              "其他依赖与版权声明见安装目录 assets/THIRD_PARTY_NOTICES.txt。<br><br>"
              "源码与问题反馈：<br>"
-             f"<a href='{REPO_URL}' style='color:{c['accent']}'>{REPO_URL}</a>"),
+             f"<a href='{REPO_URL}' style='color:{c['accent']}'>{REPO_URL}</a>"
+             "<br><br>运行环境：Python " + platform.python_version() +
+             " · PySide6 " + _version("PySide6", "6.x") +
+             " · qfluentwidgets " + _version("qfluentwidgets", "1.x") +
+             " · Windows x64。"),
             ("免责声明",
              "本软件仅用于控制你本人拥有或已获得明确授权的设备。"
              "禁止用于未经授权的访问、干扰他人设备、绕过访问控制、"
