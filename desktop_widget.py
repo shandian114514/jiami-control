@@ -577,6 +577,9 @@ class WidgetDetails(QDialog):
             except Exception:
                 _pv = 0
             if not self._pos_slider.isSliderDown():
+                # setRange 也会触发 valueChanged（Qt 会钳位旧值）；
+                # 程序回填必须先静音，否则打开属性窗就会误发控制命令。
+                self._pos_slider.blockSignals(True)
                 self._pos_slider.setRange(self._pos_min, self._pos_max)
                 self._pos_slider.setSingleStep(self._pos_step)
                 self._pos_slider.blockSignals(True)
@@ -616,6 +619,7 @@ class WidgetDetails(QDialog):
                 if not self._bright.isSliderDown():
                     if self._bright_choices:
                         # 空调的“亮度”是 自动/中亮/高亮 的枚举，不是 1–100%。
+                        self._bright.blockSignals(True)
                         self._bright.setRange(0, len(self._bright_choices) - 1)
                         self._bright.setSingleStep(1)
                         _bi = min(range(len(self._bright_choices)),
@@ -626,6 +630,7 @@ class WidgetDetails(QDialog):
                         self._bright.blockSignals(False)
                         self._bright_lbl.setText(self._bright_text(_bi))
                     else:
+                        self._bright.blockSignals(True)
                         self._bright.setRange(self._bright_min, self._bright_max)
                         self._bright.setSingleStep(self._bright_step)
                         self._bright.blockSignals(True); self._bright.setValue(
@@ -645,6 +650,7 @@ class WidgetDetails(QDialog):
                     _fv = 0
                 if not self._fan.isSliderDown():
                     if self._fan_choices:
+                        self._fan.blockSignals(True)
                         self._fan.setRange(0, len(self._fan_choices) - 1)
                         self._fan.setSingleStep(1)
                         _fi = min(range(len(self._fan_choices)),
@@ -657,6 +663,7 @@ class WidgetDetails(QDialog):
                     else:
                         if self._fan_max <= self._fan_min:
                             self._fan_min, self._fan_max = 0, 8
+                        self._fan.blockSignals(True)
                         self._fan.setRange(self._fan_min, self._fan_max)
                         self._fan.setSingleStep(self._fan_step)
                         self._fan.blockSignals(True)
@@ -681,6 +688,7 @@ class WidgetDetails(QDialog):
                 if self._ct_max <= self._ct_min:
                     self._ct_min, self._ct_max = 2700, 6500
                 if not self._ct_slider.isSliderDown():
+                    self._ct_slider.blockSignals(True)
                     self._ct_slider.setRange(self._ct_min, self._ct_max)
                     self._ct_slider.setSingleStep(self._ct_step)
                     self._ct_slider.blockSignals(True)

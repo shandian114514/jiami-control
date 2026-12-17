@@ -885,6 +885,35 @@ def test_widget_details_more_button():
     w.close(); w.deleteLater(); app.processEvents()
 
 
+def test_widget_details_set_item_does_not_emit():
+    """回填/刷新滑杆值只能改界面，不能因为 setRange 钳位旧值而给设备发命令。"""
+    wd = DW.WidgetDetails()
+    got = []
+    for sig in (wd.brightnessSet, wd.fanSet, wd.colorTempSet,
+                wd.tempSet, wd.positionSet, wd.powerSet):
+        sig.connect(lambda *a: got.append(a))
+    item = {"kind": "device", "key": "light1", "name": "卧室灯",
+            "on": True, "online": True, "control": "power",
+            "caps": {"has_power": True, "brightness": True,
+                     "color_temp": True, "bucket": "light"},
+            "props": {"on": True, "brightness": 28, "color_temp": 3000},
+            "ranges": {"brightness": [1, 100, 1],
+                       "color_temp": [2700, 6500, 100]}}
+    wd.set_item(item, None)
+    app.processEvents()
+    check(got == [], "opening widget details must not emit any control command")
+    item2 = dict(item)
+    item2["props"] = {"on": True, "brightness": 80, "color_temp": 5000}
+    wd.set_item(item2, None)
+    app.processEvents()
+    check(got == [], "refreshing slider values must not emit any control command")
+    wd._ct_slider.setValue(4200)
+    app.processEvents()
+    check(got and got[-1] == (4200,),
+          "manual color-temp change still emits after programmatic sync")
+    wd.close(); wd.deleteLater(); app.processEvents()
+
+
 def main():
     # 回归测试只能操作内存/临时配置，绝不能改用户的真实配置。这里加一道保险：
     # 内容有变化就恢复并让测试失败（防止某次漏恢复 patched load_cfg 又写回空配置）。
@@ -907,7 +936,8 @@ def main():
                test_widget_controls_wired,
                test_widget_tile_click_routes,
                test_widget_enum_brightness, test_widget_enum_rows,
-               test_widget_details_more_button):
+               test_widget_details_more_button,
+               test_widget_details_set_item_does_not_emit):
         fn()
     try:
         _cfg_after = A.CFG_PATH.read_bytes() if A.CFG_PATH.exists() else None

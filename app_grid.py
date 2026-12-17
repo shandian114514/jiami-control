@@ -1717,8 +1717,11 @@ class App:
                 patch = values.get(did)
                 if isinstance(patch, dict):
                     _kn = str(key).replace("_", "-").lower()
-                    if _kn == "on":
-                        tag = "on"
+                    if _kn == "on" or (_kn.startswith("on-")
+                                       and _kn[3:].isdigit()):
+                        # worker 的统一短标签是 "on"，设备真实键可能是 on-2。
+                        # 刚下发 on-2 后也要拦住云端旧 on 值，别让卡片回弹。
+                        tag = "on" if "on" in patch else key
                     else:
                         # 实际属性可能用 on-2，也可能用 on_2，按归一化名找真实键
                         try:
@@ -3420,7 +3423,6 @@ class App:
         try:
             import time as _t
             self._recent_writes[did] = (str(key), int(value), _t.time())
-            card.lock(10.0)
         except Exception:
             pass
 
