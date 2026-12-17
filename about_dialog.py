@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QHBoxLayout,
                                QWidget)
 from qfluentwidgets import isDarkTheme
 
-APP_VERSION = "1.1.12"
+APP_VERSION = "1.1.13"
 REPO_URL = "https://github.com/shandian114514/jiami-control"
 RELEASES_URL = REPO_URL + "/releases"
 

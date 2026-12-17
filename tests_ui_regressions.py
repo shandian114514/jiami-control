@@ -692,10 +692,12 @@ def test_widget_controls_wired():
         w = f.widget
         check(w is not None, "ensure_widget creates the desktop widget")
         w.itemCommand.emit("device", "d1", "brightness", 77)
+        w.itemCommand.emit("device", "d1", "fan", 2)
         w.itemCommand.emit("device", "d1", "color_temp", 4200)
         w.itemPosition.emit("device", "d1", 42)
         app.processEvents()
         check(f.got_cmd == [("device", "d1", "brightness", 77),
+                            ("device", "d1", "fan", 2),
                             ("device", "d1", "color_temp", 4200)],
               "widget itemCommand reaches App handler")
         check(f.got_pos == [("device", "d1", 42)],
@@ -822,11 +824,13 @@ def test_widget_enum_rows():
     wd.set_item({
         "kind": "device", "key": "air1", "name": "小米巨省电空调", "on": True,
         "online": True, "control": "power",
-        "caps": {"has_power": True, "target_temp": True, "brightness": True},
+        "caps": {"has_power": True, "target_temp": True, "brightness": True,
+                  "fan": True, "bucket": "ac"},
         "props": {"on": True, "on-2": True, "on-6": False, "temp": 25,
                   "cur_temp": 27.5, "mode": 2, "fan": 1,
                   "brightness": 1, "watt": 12},
-        "ranges": {"temp": [17, 30, 1], "brightness": [0, 2, 1]},
+        "ranges": {"temp": [17, 30, 1], "brightness": [0, 2, 1],
+                   "fan": [0, 2, 1]},
         "choices": {"brightness": [[0, "自动"], [1, "中亮"], [2, "高亮"]],
                     "mode": [[2, "制冷"], [3, "除湿"], [4, "风扇"], [5, "制热"]],
                     "fan": [[0, "自动"], [1, "一档"], [2, "二档"]]},
@@ -840,14 +844,26 @@ def test_widget_enum_rows():
     flat = [" ".join(r) for r in rows]
     check("当前温度 27.5°C" in flat,
           "AC details keeps the useful room-temperature reading")
-    check("模式 制冷" in flat and "风速 一档" in flat,
-          "AC details converts raw mode/fan enum values to labels")
+    check("模式 制冷" in flat,
+          "AC details converts raw mode enum to labels")
     check(not any("on 2" in s.lower() or "on 6" in s.lower()
                   or "on-2" in s.lower() or "on-6" in s.lower() for s in flat),
           "AC details hides raw multi-gang on-2/on-6 fields")
     check(not any(s.startswith("亮度") or s.startswith("目标温度")
                   for s in flat),
           "AC details does not duplicate controls (brightness/target temp) as rows")
+    check(wd._bright_row.isHidden() and not wd._fan_row.isHidden(),
+          "AC uses a fan-speed slider instead of a brightness slider")
+    check(wd._fan_lbl.text() == "风速：一档",
+          "AC fan slider starts at the real fan-level label")
+    fan_got = []
+    wd.fanSet.connect(lambda v: fan_got.append(int(v)))
+    wd._fan.setValue(2)
+    app.processEvents()
+    check(fan_got and fan_got[-1] == 2, "AC fan slider emits device value 2")
+    wd._fan.setValue(0)
+    app.processEvents()
+    check(fan_got[-1] == 0, "AC fan slider can emit Auto value 0")
     wd.close(); wd.deleteLater(); app.processEvents()
 
 

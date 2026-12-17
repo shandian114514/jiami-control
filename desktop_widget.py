@@ -132,6 +132,7 @@ class WidgetDetails(QDialog):
     positionSet = Signal(int)
     powerSet = Signal(bool)
     brightnessSet = Signal(int)
+    fanSet = Signal(int)
     tempSet = Signal(float)
     colorTempSet = Signal(int)
     moreRequested = Signal()
@@ -147,7 +148,10 @@ class WidgetDetails(QDialog):
         self._temp_step = 0.5
         self._bright_min, self._bright_max = 1, 100
         self._bright_step = 1
+        self._fan_min, self._fan_max = 0, 8
+        self._fan_step = 1
         self._bright_choices = []
+        self._fan_choices = []
         self._ct_min, self._ct_max = 2700, 6500
         self._ct_step = 100
         self._pos_min, self._pos_max = 0, 100
@@ -248,6 +252,24 @@ class WidgetDetails(QDialog):
             lambda v: self._slider_commit(self._bright, v, "brightness"))
         _br.addWidget(self._bright)
         _cl.addWidget(self._bright_row)
+        # 风速：空调等有 fan 能力的设备用这个滑杆，不能拿“亮度”冒充风速。
+        self._fan_row = QWidget(self._ctl_box)
+        _fr = QVBoxLayout(self._fan_row)
+        _fr.setContentsMargins(0, 0, 0, 0); _fr.setSpacing(2)
+        self._fan_lbl = QLabel("风速 --", self._fan_row)
+        self._fan_lbl.setStyleSheet("background:transparent;font-size:11.5px;")
+        _fr.addWidget(self._fan_lbl)
+        self._fan = QSlider(Qt.Orientation.Horizontal, self._fan_row)
+        self._fan.setRange(0, 8)
+        self._fan.valueChanged.connect(
+            lambda v: self._fan_lbl.setText(self._fan_text(v)))
+        self._fan.sliderReleased.connect(
+            lambda: self.fanSet.emit(int(self._fan_actual(self._fan.value()))))
+        self._fan.valueChanged.connect(
+            lambda v: self._slider_commit(self._fan, v, "fan"))
+        _fr.addWidget(self._fan)
+        _cl.addWidget(self._fan_row)
+        self._fan_row.hide()
         # 色温滑杆：只在设备真实支持 color-temperature 时显示。
         self._ct_row = QWidget(self._ctl_box)
         _cr = QVBoxLayout(self._ct_row)
@@ -322,6 +344,29 @@ class WidgetDetails(QDialog):
             return "亮度：%s" % (_lab or str(self._bright_choices[index][0]))
         return "亮度 %d%%" % index
 
+    def _fan_actual(self, index):
+        """风速选项索引 → 设备真实档位值（如 0 自动 / 1 一档 …）。"""
+        try:
+            index = int(index)
+        except Exception:
+            index = 0
+        if self._fan_choices and 0 <= index < len(self._fan_choices):
+            try:
+                return int(self._fan_choices[index][0])
+            except Exception:
+                pass
+        return index
+
+    def _fan_text(self, value):
+        try:
+            index = int(value)
+        except Exception:
+            index = 0
+        if self._fan_choices and 0 <= index < len(self._fan_choices):
+            _lab = str(self._fan_choices[index][1] or "")
+            return "风速：%s" % (_lab or str(self._fan_choices[index][0]))
+        return "风速 %d" % index
+
     def set_accent(self, name):
         self._accent_key = (str(name) if str(name) in WIDGET_ACCENTS else "blue")
         try:
@@ -352,6 +397,7 @@ class WidgetDetails(QDialog):
             qss = self._slider_qss()
             for _s in (getattr(self, "_pos_slider", None),
                        getattr(self, "_bright", None),
+                       getattr(self, "_fan", None),
                        getattr(self, "_ct_slider", None)):
                 if _s is not None:
                     _s.setStyleSheet(qss)
@@ -435,7 +481,7 @@ class WidgetDetails(QDialog):
             "battery", "battery-level", "water-level", "remaining",
             "filter-life", "air-quality", "heart-rate", "steps", "distance",
             "lock-state", "door-state", "contact", "smoke", "motion",
-            "mode", "fan", "fan-speed", "fan-level", "speed", "rpm",
+            "mode", "speed", "rpm",
         }
         if not _caps0.get("target_temp"):
             _summary_allow.add("temp")
@@ -482,6 +528,15 @@ class WidgetDetails(QDialog):
                 self._bright_choices = _bch
         except Exception:
             self._bright_choices = []
+        self._fan_choices = []
+        try:
+            _fch = []
+            for _c in ((it.get("choices") or {}).get("fan") or []):
+                _fch.append([int(_c[0]), str(_c[1] or "")])
+            if 2 <= len(_fch) <= 32:
+                self._fan_choices = _fch
+        except Exception:
+            self._fan_choices = []
         try:
             if "temp" in _ranges:
                 self._temp_min = float(_ranges["temp"][0])
@@ -496,6 +551,12 @@ class WidgetDetails(QDialog):
                 if len(_ranges["brightness"]) >= 3:
                     self._bright_step = max(1, int(float(
                         _ranges["brightness"][2])))
+            if "fan" in _ranges:
+                self._fan_min = int(float(_ranges["fan"][0]))
+                self._fan_max = int(float(_ranges["fan"][1]))
+                if len(_ranges["fan"]) >= 3:
+                    self._fan_step = max(1, int(float(
+                        _ranges["fan"][2])))
             if "position" in _ranges:
                 self._pos_min = int(float(_ranges["position"][0]))
                 self._pos_max = int(float(_ranges["position"][1]))
@@ -543,7 +604,10 @@ class WidgetDetails(QDialog):
                 _has_bright = bool(_caps.get("brightness")) and _bk is not None
             else:
                 _has_bright = _bk is not None
-            self._bright_row.setVisible(_has_bright)
+            # 空调的“亮度”不是风速。空调挂件直接隐藏亮度条，用下面的
+            # 真实 fan-level 控制；其他设备有亮度功能仍保留亮度条。
+            _is_ac = str(_caps.get("bucket") or "") == "ac"
+            self._bright_row.setVisible(_has_bright and not _is_ac)
             if _has_bright:
                 try:
                     _bv = int(float(props.get(_bk) or 1))
@@ -569,6 +633,37 @@ class WidgetDetails(QDialog):
                         self._bright.blockSignals(False)
                         self._bright_lbl.setText("亮度 %d%%" % max(
                             self._bright_min, min(self._bright_max, _bv)))
+            _fk = next((k for k in ("fan", "fan-level", "fan_level",
+                                    "fan-speed", "fan_speed")
+                        if props.get(k) is not None), None)
+            _has_fan = bool(_caps.get("fan")) and _fk is not None
+            self._fan_row.setVisible(_has_fan)
+            if _has_fan:
+                try:
+                    _fv = int(float(props.get(_fk) or 0))
+                except Exception:
+                    _fv = 0
+                if not self._fan.isSliderDown():
+                    if self._fan_choices:
+                        self._fan.setRange(0, len(self._fan_choices) - 1)
+                        self._fan.setSingleStep(1)
+                        _fi = min(range(len(self._fan_choices)),
+                                  key=lambda i: abs(
+                                      float(self._fan_choices[i][0]) - float(_fv)))
+                        self._fan.blockSignals(True)
+                        self._fan.setValue(_fi)
+                        self._fan.blockSignals(False)
+                        self._fan_lbl.setText(self._fan_text(_fi))
+                    else:
+                        if self._fan_max <= self._fan_min:
+                            self._fan_min, self._fan_max = 0, 8
+                        self._fan.setRange(self._fan_min, self._fan_max)
+                        self._fan.setSingleStep(self._fan_step)
+                        self._fan.blockSignals(True)
+                        self._fan.setValue(max(self._fan_min, min(self._fan_max, _fv)))
+                        self._fan.blockSignals(False)
+                        self._fan_lbl.setText("风速 %d" % max(
+                            self._fan_min, min(self._fan_max, _fv)))
             _ck = next((k for k in ("color_temperature", "color-temperature",
                                     "color_temp", "color-temp")
                         if props.get(k) is not None), None)
@@ -611,7 +706,8 @@ class WidgetDetails(QDialog):
                 self._temp_lbl.setText("%.1f°C" % self._temp_state)
             self._ctl_box.setEnabled(_online)
             self._ctl_box.setVisible(bool(
-                _caps.get("has_power", True) or _has_bright or _has_temp))
+                _caps.get("has_power", True) or _has_bright or _has_temp
+                or _has_fan))
         else:
             self._ctl_box.hide()
         self.adjustSize()
@@ -725,6 +821,8 @@ class WidgetDetails(QDialog):
             self.colorTempSet.emit(int(value))
         elif kind == "brightness":
             self.brightnessSet.emit(int(self._bright_actual(value)))
+        elif kind == "fan":
+            self.fanSet.emit(int(self._fan_actual(value)))
         else:
             self.brightnessSet.emit(int(value))
 
@@ -900,6 +998,8 @@ class DesktopWidget(QWidget):
                     lambda v: self._emit_command("on", bool(v)))
                 self._details.brightnessSet.connect(
                     lambda v: self._emit_command("brightness", int(v)))
+                self._details.fanSet.connect(
+                    lambda v: self._emit_command("fan", int(v)))
                 self._details.colorTempSet.connect(
                     lambda v: self._emit_command("color_temp", int(v)))
                 self._details.tempSet.connect(

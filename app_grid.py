@@ -5260,6 +5260,7 @@ class App:
                 props = dict(self.cache.get(key) or {})
                 control = "none"
                 caps = None
+                bucket = ""
                 ranges = {}
                 choices = {}
                 try:
@@ -5268,6 +5269,7 @@ class App:
                                 if str(d.get("did")) == key), None)
                     caps = _DS.safe_parse(dev or {}, props)
                     bkt = A.bucket(dev or {})
+                    bucket = str(bkt or "")
                     if bkt == "curtain" or caps.target_position:
                         control = "position"
                     elif (caps.has_power or caps.brightness or caps.color_temp
@@ -5317,7 +5319,9 @@ class App:
                                          "brightness": bool(getattr(caps, "brightness", None)),
                                          "color_temp": bool(getattr(caps, "color_temp", None)),
                                          "target_temp": bool(getattr(caps, "target_temp", None)),
-                                         "position": bool(getattr(caps, "target_position", None))},
+                                         "position": bool(getattr(caps, "target_position", None)),
+                                         "fan": bool(getattr(caps, "fan", None)),
+                                         "bucket": bucket},
                                 "ranges": ranges, "choices": choices})
             # 总览控件里通常只有可控设备；把所有“只看”的设备（温湿度计、人体传感器等）
             # 也补进挂件清单，否则管理挂件里根本选不到。
@@ -5334,8 +5338,10 @@ class App:
                 except Exception:
                     caps = None
                 control = "none"
+                bucket2 = ""
                 try:
                     bkt2 = A.bucket(dev)
+                    bucket2 = str(bkt2 or "")
                     if bkt2 == "curtain" or (caps and caps.target_position):
                         control = "position"
                     elif (caps and (caps.has_power or caps.brightness
@@ -5386,7 +5392,9 @@ class App:
                                          "brightness": bool(getattr(caps, "brightness", None)),
                                          "color_temp": bool(getattr(caps, "color_temp", None)),
                                          "target_temp": bool(getattr(caps, "target_temp", None)),
-                                         "position": bool(getattr(caps, "target_position", None))},
+                                         "position": bool(getattr(caps, "target_position", None)),
+                                         "fan": bool(getattr(caps, "fan", None)),
+                                         "bucket": bucket2},
                                 "ranges": ranges2, "choices": choices2})
         except Exception:
             log.debug("挂件设备清单失败", exc_info=True)
@@ -6203,6 +6211,18 @@ class App:
             elif prop == "color_temp":
                 real = str(getattr(caps, "color_temp", "") or "color-temperature")
                 label = "%s：色温 %dK" % (name, int(value))
+            elif prop == "fan":
+                real = str(getattr(caps, "fan", "") or "fan-level")
+                _fl = "风速 %s" % int(value)
+                for _c in ((item.get("choices") or {}).get("fan") or []):
+                    try:
+                        if int(_c[0]) == int(value):
+                            _fl = "风速 %s" % (
+                                str(_c[1] or "") or str(_c[0]))
+                            break
+                    except Exception:
+                        continue
+                label = "%s：%s" % (name, _fl)
             else:
                 real = str(getattr(caps, "target_temp", "") or "target_temperature")
                 label = "%s：%.1f°C" % (name, float(value))
@@ -6210,7 +6230,15 @@ class App:
             if not hasattr(self, "_dashboard_fallback"):
                 self._dashboard_fallback = {}
             self._dashboard_fallback[str(key)] = (_old_num, value, real)
-            self.cache.setdefault(str(key), {})[real] = value
+            _cache0 = self.cache.setdefault(str(key), {})
+            _cache0[real] = value
+            # 界面读的是 worker 的短标签（fan/temp/color_temp）；同步写一份，
+            # 否则滑杆拉完 900ms 刷新会先弹回旧值，直到云端下轮返回。
+            _alias = {"temp": "temp", "fan": "fan",
+                      "color_temp": "color_temp", "brightness": "brightness"
+                      }.get(prop)
+            if _alias:
+                _cache0[_alias] = value
             self.service.toggle(str(key), name, real, value, label=label)
             self._toast("已提交：%s" % label)
             QTimer.singleShot(900, self._refresh_widget)
