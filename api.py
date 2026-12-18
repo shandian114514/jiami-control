@@ -663,7 +663,7 @@ def _load_cfg_raw() -> dict:
             "widget_items": data.get("widget_items") or {},
             "widget_pos": data.get("widget_pos") or [],
             "schedules": data.get("schedules") or [],
-            "command_hotkey": str(data.get("command_hotkey", "ctrl+alt+q") or ""),
+            "command_hotkey": str(data.get("command_hotkey", "") or ""),
             "readonly_mode": bool(data.get("readonly_mode")),
             "app_lock": data.get("app_lock") or {},
             "sched_last": data.get("sched_last") or {},
@@ -675,7 +675,7 @@ def _load_cfg_raw() -> dict:
             "device_float": data.get("device_float") or {},
             "win_geometry": data.get("win_geometry") or [],
             "win_maximized": bool(data.get("win_maximized")),
-            "shortcuts_enabled": bool(data.get("shortcuts_enabled", True)),
+            "shortcuts_enabled": bool(data.get("shortcuts_enabled", False)),
             "confirm_toggle": data.get("confirm_toggle") or [],
             "unprotect": data.get("unprotect") or [],
             "personalization": data.get("personalization") or {},
@@ -706,11 +706,11 @@ def _default_cfg():
         "scene_hotkeys": {}, "link_groups": [], "tray_hint_shown": False,
         "gang_map": {}, "bindings": {}, "unprotect": [],
         "local_scenes": [], "widget_items": {}, "widget_pos": [],
-        "schedules": [], "command_hotkey": "ctrl+alt+q", "readonly_mode": False,
+        "schedules": [], "command_hotkey": "", "readonly_mode": False,
         "app_lock": {}, "voice_auto": True, "end_game_mode": "",
         "sched_last": {}, "room_icons": {}, "float_widgets": [], "desktop_floats": [],
         "device_float": {},
-        "win_geometry": [], "win_maximized": False, "shortcuts_enabled": True,
+        "win_geometry": [], "win_maximized": False, "shortcuts_enabled": False,
         "confirm_toggle": [], "onboarding_version": 0,
         "dashboard_style": "classic",
         "device_card_width": 0, "device_card_base": 0, "device_card_pct": 100,
@@ -722,7 +722,7 @@ def _default_cfg():
                             "motion": True, "dots": False, "ambient": False,
                             "ambient_color": "blue", "ambient_alpha": 0,
                             "start_page": "dashboard", "auto_sync": True,
-                            "sync_interval": 10, "flow": True},
+                            "sync_interval": 10, "flow": True, "game_hide": False},
     }
 
 
@@ -794,9 +794,9 @@ def _normalize_cfg(raw):
     base["confirm_toggle"] = [str(x) for x in _as_list(base["confirm_toggle"])]
     base["command_hotkey"] = _as_str(base["command_hotkey"])
     # 旧的默认全局热键 Shift+Q 会吞掉正常输入的 Q（suppress=True），
-    # 看起来像键盘失灵。1.2.1 起迁移为带修饰键的安全组合，命令台保留。
+    # 看起来像键盘失灵。1.2.2 起清空全局热键，命令台仍可从界面使用。
     if base["command_hotkey"].strip().lower().replace(" ", "") == "shift+q":
-        base["command_hotkey"] = "ctrl+alt+q"
+        base["command_hotkey"] = ""
     base["end_game_mode"] = base["end_game_mode"] if base["end_game_mode"] in ("float", "pin", "off") else ""
     base["readonly_mode"] = bool(base["readonly_mode"])
     base["voice_auto"] = bool(base["voice_auto"])
@@ -832,7 +832,7 @@ def _normalize_cfg(raw):
         # 以下全是个性化面板里可改、app 也会读的字段。之前漏在白名单外，
         # 保存后下一次 load_cfg 就被丢掉（透明度、锁定、免打扰、全屏隐藏、
         # 点击外部关闭口令台全部会失效）。这里按面板的 DEFAULTS 补齐。
-        "game_hide": bool(_p.get("game_hide", True)),
+        "game_hide": bool(_p.get("game_hide", False)),
         "widget_opacity": _pi("widget_opacity", 100, 55, 100),
         "widget_lock": bool(_p.get("widget_lock", False)),
         "dnd_enabled": bool(_p.get("dnd_enabled", False)),

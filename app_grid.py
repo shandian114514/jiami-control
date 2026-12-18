@@ -2415,7 +2415,7 @@ class App:
     def _check_game_mode(self):
         try:
             p = A.load_cfg().get("personalization") or {}
-            if not bool(p.get("game_hide", True)):
+            if not bool(p.get("game_hide", False)):
                 if self._game_mode:
                     self._exit_game_mode()
                 return
@@ -4831,16 +4831,24 @@ class App:
 #
 #
     def _register_hotkeys(self):
-        """注册场景热键：每个场景一个全局快捷键"""
+        """注册全局热键；没有启用项时连 keyboard 都不导入，避免低级键盘钩子。"""
+        cfg = A.load_cfg()
+        _enabled = bool(cfg.get("shortcuts_enabled", False))
+        _cmd = str(cfg.get("command_hotkey") or "").strip()
+        _scenes = {sid: combo for sid, combo in
+                   (cfg.get("scene_hotkeys") or {}).items() if combo}
+        _old = list(getattr(self, "_hk_handles", []) or [])
+        self._hk_handles = []
+        # 总开关关闭或没有任何热键：不解钩子之外的任何键盘 API，也不 import keyboard。
+        if not _old and not (_enabled and (_cmd or _scenes)):
+            return
         import keyboard
-        for h in self._hk_handles:
+        for h in _old:
             try:
                 keyboard.remove_hotkey(h)
             except Exception:
                 pass
-        self._hk_handles.clear()
-        cfg = A.load_cfg()
-        if not bool(cfg.get("shortcuts_enabled", True)):
+        if not _enabled:
             return
         def _safe_combo(combo):
             # 全局钩子只能用带 Ctrl/Alt/Win 的组合；像 Shift+Q 这种
@@ -4850,7 +4858,7 @@ class App:
             _mods = ("ctrl", "control", "alt", "win", "windows", "meta")
             return any(p in _mods for p in _parts[:-1])
         try:
-            cmd_combo = str(cfg.get("command_hotkey") or "").strip()
+            cmd_combo = _cmd
             if cmd_combo and _safe_combo(cmd_combo):
                 try:
                     h = keyboard.add_hotkey(
@@ -4866,9 +4874,7 @@ class App:
                 log.warning("已忽略不安全的全局热键（需带 Ctrl/Alt/Win）: %s", cmd_combo)
         except Exception as e:
             log.warning("口令快捷键注册失败：%s", e)
-        for sid, combo in (cfg.get("scene_hotkeys") or {}).items():
-            if not combo:
-                continue
+        for sid, combo in _scenes.items():
             if not _safe_combo(combo):
                 log.warning("已忽略不安全的场景全局热键: %s", combo)
                 continue
@@ -5698,9 +5704,9 @@ class App:
             opts = dict(cfg)
             try:
                 opts["game_hide"] = bool((A.load_cfg().get("personalization") or {})
-                                         .get("game_hide", True))
+                                         .get("game_hide", False))
             except Exception:
-                opts["game_hide"] = True
+                opts["game_hide"] = False
             _pg = getattr(self.win, "page_devices", None)
             opts["float_count"] = (len(getattr(self, "_desktop_floats", []) or [])
                                    + (1 if getattr(_pg, "_end_game", None) is not None else 0)

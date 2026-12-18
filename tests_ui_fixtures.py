@@ -753,8 +753,11 @@ def main():
           and tp._widget_hide_btn.isEnabled()
           and "#E8590C" in tp._widget_hide_btn.styleSheet(),
           "tools hide enabled when shown")
+    check(not tp.game_hide_switch.isChecked(),
+          "fullscreen guard defaults off")
+    tp.set_personalization({"game_hide": True})
     check(tp.game_hide_switch.isChecked(),
-          "fullscreen guard defaults on")
+          "fullscreen guard can still be turned on")
     tp.set_personalization({"game_hide": False})
     check(not tp.game_hide_switch.isChecked(),
           "fullscreen guard can be turned off")

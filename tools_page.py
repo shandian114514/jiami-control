@@ -706,7 +706,7 @@ class ToolsPage(QWidget):
         self.game_hide_switch = SwitchButton(self.fullscreen_card)
         self.game_hide_switch.setOnText("全屏隐藏")
         self.game_hide_switch.setOffText("全屏隐藏")
-        self.game_hide_switch.setChecked(True)
+        self.game_hide_switch.setChecked(False)
         self.game_hide_switch.setToolTip("关闭后，全屏/游戏时不再隐藏任何嘉米智控窗口")
         self.game_hide_switch.checkedChanged.connect(self.gameHideToggled.emit)
         self.fullscreen_card.actions.addWidget(self.game_hide_switch)
@@ -913,7 +913,7 @@ class ToolsPage(QWidget):
             else:
                 self._personal_status.setText("光球：关")
             self.game_hide_switch.blockSignals(True)
-            self.game_hide_switch.setChecked(bool(o.get("game_hide", True)))
+            self.game_hide_switch.setChecked(bool(o.get("game_hide", False)))
             self.game_hide_switch.blockSignals(False)
         except Exception:
             pass

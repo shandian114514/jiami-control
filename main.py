@@ -84,22 +84,31 @@ class HotkeyManager:
     def __init__(self):
         self.handles = []
         self.ok = True
+        self._kb = None
+
+    def _load(self):
+        """只有真的存在启用热键时才导入 keyboard，平时不建立任何键盘钩子。"""
+        if self._kb is not None:
+            return True
         try:
-            import keyboard  # noqa: F401
+            import keyboard
             self._kb = keyboard
+            self.ok = True
+            return True
         except Exception:
             self.ok = False
             self._kb = None
             log.warning("未安装 keyboard，全局快捷键不可用")
+            return False
 
     def rebind(self, hotkeys: dict, slots: dict):
         self.clear()
-        if not self.ok:
+        active = [(action, combo, slots.get(action))
+                  for action, combo in (hotkeys or {}).items()
+                  if combo and slots.get(action) is not None]
+        if not active or not self._load():
             return False
-        for action, combo in hotkeys.items():
-            slot = slots.get(action)
-            if not combo or slot is None:
-                continue
+        for action, combo, slot in active:
             try:
                 h = self._kb.add_hotkey(combo.strip(), slot, suppress=False)
                 self.handles.append(h)
@@ -109,7 +118,8 @@ class HotkeyManager:
         return bool(self.handles)
 
     def clear(self):
-        if not self.ok:
+        if self._kb is None:
+            self.handles = []
             return
         for h in self.handles:
             try:

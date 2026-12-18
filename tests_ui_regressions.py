@@ -942,15 +942,19 @@ def test_widget_fan_command_handler():
 
 
 def test_legacy_shiftq_hotkey_is_removed():
-    """旧的默认全局 Shift+Q 会吞掉正常输入的 Q，命令台热键要迁到安全组合。"""
-    check(A._default_cfg().get("command_hotkey") == "ctrl+alt+q",
-          "command palette keeps a safe ctrl+alt+q hotkey by default")
+    """全局热键默认全部关闭，旧的默认 Shift+Q 不再注册。"""
+    check(A._default_cfg().get("command_hotkey") == "",
+          "global command hotkey is off by default")
+    check(A._default_cfg().get("shortcuts_enabled") is False,
+          "global shortcuts master switch defaults off")
+    check(A._default_cfg()["personalization"].get("game_hide") is False,
+          "fullscreen guard defaults off")
     check(A._normalize_cfg({"command_hotkey": "shift+q"}).get("command_hotkey")
-          == "ctrl+alt+q",
-          "legacy default shift+q hotkey is migrated to ctrl+alt+q")
+          == "",
+          "legacy default shift+q hotkey is cleared")
     check(A._normalize_cfg({"command_hotkey": "ctrl+alt+q"}).get("command_hotkey")
           == "ctrl+alt+q",
-          "explicit safe modifier hotkey is preserved")
+          "explicitly configured modifier hotkey value is preserved")
     check(all(not (v or "").strip()
               for v in A._default_cfg().get("hotkeys", {}).values()),
           "other global hotkeys stay unused/closed")

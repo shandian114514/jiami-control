@@ -35,7 +35,7 @@ class PersonalizeDialog(QDialog):
         "ambient": False, "ambient_color": "blue", "ambient_alpha": 0,
         "start_page": "dashboard", "dashboard_style": "classic",
         "auto_sync": True, "sync_interval": 10,
-        "flow": True, "game_hide": True, "widget_opacity": 100,
+    "flow": True, "game_hide": False, "widget_opacity": 100,
         "dnd_enabled": False, "dnd_from": 22, "dnd_to": 7,
         "widget_lock": False, "cmd_click_close": True,
     }
@@ -411,7 +411,7 @@ class PersonalizeDialog(QDialog):
             self.dash_style.setCurrentIndex(0)
         self.auto_sync.setChecked(bool(o.get("auto_sync", True)))
         self.flow.setChecked(bool(o.get("flow", True)))
-        self.game_hide.setChecked(bool(o.get("game_hide", True)))
+        self.game_hide.setChecked(bool(o.get("game_hide", False)))
         self.cmd_click_close.setChecked(bool(o.get("cmd_click_close", True)))
         try:
             self.wopacity.setValue(int(o.get("widget_opacity") or 100))
