@@ -960,6 +960,39 @@ def test_legacy_shiftq_hotkey_is_removed():
           "other global hotkeys stay unused/closed")
 
 
+def test_widget_edge_bar_behavior():
+    """小球靠近屏幕边缘吸附成条，点条变回球，5 秒无操作自动回条。"""
+    from PySide6.QtTest import QTest
+    w = DW.DesktopWidget([{"kind": "device", "key": "e1", "name": "灯",
+                           "on": False, "online": True, "control": "power",
+                           "props": {}, "caps": {"has_power": True}}])
+    w._hover_expand = False
+    w._click_expand = False
+    w._autohide = False
+    av = w.screen().availableGeometry()
+    w.move(av.left() + 5, av.top() + 100)
+    w.show()
+    QTest.qWait(260)
+    check(w._edge_bar and w._edge_side == "left",
+          "widget near edge snaps into an edge bar")
+    check(w.width() == w.EDGE_BAR_THICK and w.height() == w.EDGE_BAR_LONG
+          and w.x() == av.left(),
+          "edge bar is a visible capsule attached to the left edge")
+    from PySide6.QtCore import Qt as _QtE
+    QTest.mouseClick(w, _QtE.MouseButton.LeftButton, pos=w.rect().center())
+    QTest.qWait(260)
+    check(not w._edge_bar and w.width() == w.ORB and w.height() == w.ORB,
+          "clicking edge bar morphs back to the ball")
+    check(w._edge_idle_timer.isActive()
+          and w._edge_idle_timer.interval() == w.EDGE_IDLE_MS,
+          "ball starts the 5 second auto-edge timer")
+    w._edge_idle_to_bar()
+    QTest.qWait(260)
+    check(w._edge_bar and w._edge_side == "left",
+          "idle ball automatically snaps back to an edge bar")
+    w.close(); w.deleteLater(); app.processEvents()
+
+
 def main():
     # 回归测试只能操作内存/临时配置，绝不能改用户的真实配置。这里加一道保险：
     # 内容有变化就恢复并让测试失败（防止某次漏恢复 patched load_cfg 又写回空配置）。
@@ -985,7 +1018,8 @@ def main():
                test_widget_details_more_button,
                test_widget_details_set_item_does_not_emit,
                test_widget_fan_command_handler,
-               test_legacy_shiftq_hotkey_is_removed):
+               test_legacy_shiftq_hotkey_is_removed,
+               test_widget_edge_bar_behavior):
         fn()
     try:
         _cfg_after = A.CFG_PATH.read_bytes() if A.CFG_PATH.exists() else None

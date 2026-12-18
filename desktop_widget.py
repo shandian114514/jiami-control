@@ -901,6 +901,10 @@ class DesktopWidget(QWidget):
     BAR_H = 84
     ORB = 54
     PAGE = 5
+    EDGE_SNAP = 36          # 离屏幕可用边缘多近就吸附成条
+    EDGE_BAR_LONG = 70
+    EDGE_BAR_THICK = 22
+    EDGE_IDLE_MS = 5000     # 小球 5 秒没被点击就自动变成边缘条
 
     def __init__(self, items=None, parent=None):
         super().__init__(None)
@@ -952,6 +956,13 @@ class DesktopWidget(QWidget):
         self._hover_timer.setSingleShot(True)
         self._hover_timer.setInterval(160)
         self._hover_timer.timeout.connect(self._hover_expand_now)
+        self._edge_bar = False
+        self._edge_side = None
+        self._edge_hover = False
+        self._edge_idle_timer = QTimer(self)
+        self._edge_idle_timer.setSingleShot(True)
+        self._edge_idle_timer.setInterval(self.EDGE_IDLE_MS)
+        self._edge_idle_timer.timeout.connect(self._edge_idle_to_bar)
         self._accent_key = "blue"
         self._glow = True
         self._density = "standard"
@@ -1124,10 +1135,177 @@ class DesktopWidget(QWidget):
             e.accept(); return
         super().wheelEvent(e)
 
+    # ---------- 贴边胶囊条 ----------
+    def _avail_rect(self):
+        try:
+            _scr = self.screen() or QApplication.primaryScreen()
+            return _scr.availableGeometry() if _scr is not None else QRect()
+        except Exception:
+            return QRect()
+
+    def _edge_bar_size(self):
+        if self._edge_side in ("top", "bottom"):
+            return QSize(self.EDGE_BAR_LONG, self.EDGE_BAR_THICK)
+        return QSize(self.EDGE_BAR_THICK, self.EDGE_BAR_LONG)
+
+    def _near_edge_side(self, threshold=None, any_side=False):
+        """返回离小球最近的可用屏幕边缘；any_side=False 时只在阈值内吸附。"""
+        av = self._avail_rect()
+        if av.isEmpty():
+            return None
+        g = self.geometry()
+        dist = {
+            "left": g.left() - av.left(),
+            "right": av.right() - g.right(),
+            "top": g.top() - av.top(),
+            "bottom": av.bottom() - g.bottom(),
+        }
+        side = min(dist, key=lambda k: abs(dist[k]))
+        if any_side or abs(dist[side]) <= (self.EDGE_SNAP if threshold is None
+                                            else threshold):
+            return side
+        return None
+
+    def _edge_bar_rect(self, side):
+        av = self._avail_rect()
+        w, h = self._edge_bar_size().width(), self._edge_bar_size().height()
+        if side in ("top", "bottom"):
+            w, h = self.EDGE_BAR_LONG, self.EDGE_BAR_THICK
+        else:
+            w, h = self.EDGE_BAR_THICK, self.EDGE_BAR_LONG
+        _cx, _cy = self.x() + self.width() // 2, self.y() + self.height() // 2
+        if side == "left":
+            x, y = av.left(), _cy - h // 2
+        elif side == "right":
+            x, y = av.right() - w + 1, _cy - h // 2
+        elif side == "top":
+            x, y = _cx - w // 2, av.top()
+        else:
+            x, y = _cx - w // 2, av.bottom() - h + 1
+        x = max(av.left(), min(int(x), av.right() - w + 1))
+        y = max(av.top(), min(int(y), av.bottom() - h + 1))
+        return QRect(x, y, w, h)
+
+    def _snap_edge_bar(self, side=None, animate=True):
+        """小球贴到屏幕边缘后，收成一条明显可见的胶囊条。"""
+        if not self._collapsed:
+            return
+        if side is None:
+            side = self._near_edge_side()
+        if side not in ("left", "right", "top", "bottom"):
+            return
+        self._edge_idle_timer.stop()
+        self._edge_bar = True
+        self._edge_side = side
+        self._edge_hover = False
+        target = self._edge_bar_rect(side)
+        av = self._avail_rect()
+        # 记得把小球状态对应的锚点留在条的中心附近，点开成球时不会瞬移。
+        ax = target.center().x() - self.ORB // 2
+        ay = target.center().y() - self.ORB // 2
+        ax = max(av.left(), min(ax, av.right() - self.ORB + 1))
+        ay = max(av.top(), min(ay, av.bottom() - self.ORB + 1))
+        self._anchor_pos = QPoint(ax, ay)
+        self.update()
+        if animate and self.isVisible():
+            _old = getattr(self, "_anim", None)
+            if _old is not None:
+                try:
+                    _old.stop()
+                except Exception:
+                    pass
+            a = QPropertyAnimation(self, b"geometry", self)
+            a.setDuration(220)
+            a.setStartValue(self.geometry())
+            a.setEndValue(target)
+            a.setEasingCurve(QEasingCurve.Type.OutCubic)
+            a.finished.connect(self._finish_edge_snap)
+            self._anim = a
+            a.start()
+        else:
+            self.setGeometry(target)
+            self._finish_edge_snap()
+
+    def _finish_edge_snap(self):
+        self._expanding = False
+        self.update()
+        if self._anchor_pos is not None:
+            self.moved.emit(self._anchor_pos.x(), self._anchor_pos.y())
+
+    def _ball_from_edge(self, animate=True):
+        """点一下边缘条：先变回可拖动的小球；5 秒没再点才回条。"""
+        if not self._collapsed or not self._edge_bar:
+            return
+        self._edge_idle_timer.stop()
+        av = self._avail_rect()
+        g = self.geometry()
+        x = g.center().x() - self.ORB // 2
+        y = g.center().y() - self.ORB // 2
+        x = max(av.left(), min(x, av.right() - self.ORB + 1))
+        y = max(av.top(), min(y, av.bottom() - self.ORB + 1))
+        target = QRect(x, y, self.ORB, self.ORB)
+        self._anchor_pos = QPoint(x, y)
+        self._edge_bar = False
+        self._edge_side = None
+        self._edge_hover = False
+        self.update()
+        if animate and self.isVisible():
+            _old = getattr(self, "_anim", None)
+            if _old is not None:
+                try:
+                    _old.stop()
+                except Exception:
+                    pass
+            a = QPropertyAnimation(self, b"geometry", self)
+            a.setDuration(200)
+            a.setStartValue(self.geometry())
+            a.setEndValue(target)
+            a.setEasingCurve(QEasingCurve.Type.OutBack)
+            a.finished.connect(self._finish_ball_from_edge)
+            self._anim = a
+            a.start()
+        else:
+            self.setGeometry(target)
+            self._finish_ball_from_edge()
+
+    def _finish_ball_from_edge(self):
+        self._expanding = False
+        self.update()
+        if self._anchor_pos is not None:
+            self.moved.emit(self._anchor_pos.x(), self._anchor_pos.y())
+        self._start_edge_idle()
+
+    def _start_edge_idle(self):
+        self._edge_idle_timer.stop()
+        if self.isVisible() and self._collapsed and not self._edge_bar:
+            self._edge_idle_timer.start(self.EDGE_IDLE_MS)
+
+    def _edge_idle_to_bar(self):
+        if not self.isVisible() or not self._collapsed or self._edge_bar:
+            return
+        if self._popup_open():
+            self._start_edge_idle()
+            return
+        side = self._near_edge_side() or self._near_edge_side(any_side=True)
+        if side:
+            self._snap_edge_bar(side)
+
+    def _after_collapse_edge(self):
+        if not self._collapsed or self._edge_bar:
+            return
+        side = self._near_edge_side()
+        if side:
+            self._snap_edge_bar(side)
+        else:
+            self._start_edge_idle()
+
     def _resize_to_items(self):
         n = self._slot_count()
         if self._collapsed:
-            self.resize(self.ORB, self.ORB)
+            if getattr(self, "_edge_bar", False):
+                self.resize(self._edge_bar_size())
+            else:
+                self.resize(self.ORB, self.ORB)
             return
         if self._vertical:
             self.resize(176, 12 + n * 58)
@@ -1170,6 +1348,7 @@ class DesktopWidget(QWidget):
         QTimer.singleShot(700, self._arm_hover)
         self._topmost_timer.start()
         QTimer.singleShot(0, lambda: _win32_topmost(self))
+        QTimer.singleShot(0, self._after_collapse_edge)
 
     def _keep_topmost(self):
         _win32_topmost(self)
@@ -1275,17 +1454,26 @@ class DesktopWidget(QWidget):
         self._hover_ready = True
         if (getattr(self, "_hover_expand", True)
                 and getattr(self, "_hover_entered", False) and self._collapsed
+                and not getattr(self, "_edge_bar", False)
                 and self._cursor_inside() and not self._popup_open()):
             self._hover_entered = False
             self._hover_expand_now()
 
     def _hover_expand_now(self):
         if (getattr(self, "_hover_expand", True) and self._collapsed
+                and not getattr(self, "_edge_bar", False)
                 and self._cursor_inside() and not self._popup_open()):
             self._expand_to(False)
 
     def enterEvent(self, e):
         self._collapse_timer.stop()
+        if getattr(self, "_edge_bar", False):
+            # 条只高亮，不悬停展开；点一下才变回球。
+            self._hover_timer.stop()
+            self._edge_hover = True
+            self.update()
+            super().enterEvent(e)
+            return
         if not getattr(self, "_hover_ready", True):
             if not getattr(self, "_hover_was_inside", False):
                 self._hover_entered = True
@@ -1302,6 +1490,7 @@ class DesktopWidget(QWidget):
             self._collapse_timer.stop()
             self._topmost_timer.stop()
             self._move_save_timer.stop()
+            self._edge_idle_timer.stop()
             self._system_moving = False
             self._hover_entered = False
         except Exception:
@@ -1331,6 +1520,11 @@ class DesktopWidget(QWidget):
             self._hover_timer.stop()
         except Exception:
             pass
+        if getattr(self, "_edge_bar", False):
+            self._edge_hover = False
+            self.update()
+            super().leaveEvent(e)
+            return
         if getattr(self, "_expanding", False) and not self._collapsed:
             super().leaveEvent(e)
             return
@@ -1356,7 +1550,12 @@ class DesktopWidget(QWidget):
             self._expand_to(True)
 
     def _expand_to(self, collapse):
-        if not collapse and self._collapsed:
+        _was_bar = bool(getattr(self, "_edge_bar", False))
+        self._edge_idle_timer.stop()
+        self._edge_bar = False
+        self._edge_side = None
+        self._edge_hover = False
+        if not collapse and self._collapsed and not _was_bar:
             self._anchor_pos = self.pos()
         self._collapsed = collapse
         pn = self._slot_count()
@@ -1422,6 +1621,7 @@ class DesktopWidget(QWidget):
         self._expanding = False
         self.update()
         self.moved.emit(self.x(), self.y())
+        self._after_collapse_edge()
 
     def _finish_expand(self):
         self._expanding = False
@@ -1473,6 +1673,15 @@ class DesktopWidget(QWidget):
             self.moved.emit(self.x(), self.y())
         except Exception:
             pass
+        if self._collapsed:
+            if getattr(self, "_edge_bar", False):
+                _side = self._near_edge_side()
+                if _side:
+                    self._snap_edge_bar(_side)
+                else:
+                    self._ball_from_edge()
+            else:
+                self._after_collapse_edge()
         try:
             if self.isVisible():
                 self._topmost_timer.start()
@@ -1484,6 +1693,15 @@ class DesktopWidget(QWidget):
             self._hover_timer.stop()
         except Exception:
             pass
+        # 正在做吸附/变球动画时用户按住拖动：先停掉动画，别让旧目标把窗口拽回去。
+        _anim = getattr(self, "_anim", None)
+        if _anim is not None:
+            try:
+                _anim.stop()
+            except Exception:
+                pass
+            self._anim = None
+        self._edge_idle_timer.stop()
         if e.button() != Qt.MouseButton.LeftButton:
             self._press_pos = None
             self._drag_from = None
@@ -1501,7 +1719,8 @@ class DesktopWidget(QWidget):
 
     def mouseMoveEvent(self, e):
         if not getattr(self, "_hover_ready", True) and not (
-                e.buttons() & Qt.MouseButton.LeftButton):
+                e.buttons() & Qt.MouseButton.LeftButton) and not getattr(
+                    self, "_edge_bar", False):
             self._hover_ready = True
             if self._collapsed and getattr(self, "_hover_expand", True):
                 self._expand_to(False)
@@ -1587,6 +1806,19 @@ class DesktopWidget(QWidget):
                 # 拖小球也必须保存位置，否则默认小球永远记不住上次位置
                 self._clamp_to_screen()
                 self.moved.emit(self.x(), self.y())
+                _side = self._near_edge_side()
+                if getattr(self, "_edge_bar", False):
+                    if _side:
+                        self._snap_edge_bar(_side)
+                    else:
+                        self._ball_from_edge()
+                elif _side:
+                    self._snap_edge_bar(_side)
+                else:
+                    self._start_edge_idle()
+            elif getattr(self, "_edge_bar", False):
+                # 点一下条：先变回球；鼠标继续停着不会自动撑开整块挂件。
+                self._ball_from_edge()
             elif getattr(self, "_click_expand", True):
                 self._expand_to(False)
             super().mouseReleaseEvent(e)
@@ -1679,11 +1911,16 @@ class DesktopWidget(QWidget):
         r = QRectF(0, 0, self.width(), self.height())
         path = QPainterPath()
         # 圆角随几何动画连续插值：展开第一帧和收起最后一帧都不再硬切成圆角方形。
-        _expanded_h = (12 + max(1, min(len(self._items), 5)) * 58
-                       if self._vertical else self.BAR_H)
-        _morph = max(0.0, min(1.0, (self.height() - self.ORB) /
-                                max(1.0, float(_expanded_h - self.ORB))))
-        _radius = 20.0 + (self.ORB / 2.0 - 20.0) * (1.0 - _morph)
+        _is_edge_bar = bool(getattr(self, "_edge_bar", False)
+                            and self._collapsed)
+        if _is_edge_bar:
+            _radius = max(0.0, min(r.width(), r.height()) / 2.0)
+        else:
+            _expanded_h = (12 + max(1, min(len(self._items), 5)) * 58
+                           if self._vertical else self.BAR_H)
+            _morph = max(0.0, min(1.0, (self.height() - self.ORB) /
+                                    max(1.0, float(_expanded_h - self.ORB))))
+            _radius = 20.0 + (self.ORB / 2.0 - 20.0) * (1.0 - _morph)
         path.addRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5),
                             _radius, _radius)
         g = QLinearGradient(r.topLeft(), r.bottomRight())
@@ -1714,6 +1951,34 @@ class DesktopWidget(QWidget):
             pass
 
         if self._collapsed:
+            if _is_edge_bar:
+                # 贴边条用主题色实底，比普通小球更显眼；两端小握点 + 中心数量。
+                _bar = QColor(accent)
+                _bar.setAlpha(250 if self._edge_hover else 232)
+                p.fillPath(path, _bar)
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.setPen(QPen(QColor(255, 255, 255, 80), 1))
+                p.drawPath(path)
+                _lum = (0.299 * _bar.red() + 0.587 * _bar.green()
+                        + 0.114 * _bar.blue())
+                _fg = QColor("#0B1220") if _lum > 150 else QColor("#FFFFFF")
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(_fg)
+                _cx, _cy = r.center().x(), r.center().y()
+                if r.width() >= r.height():
+                    for _dx in (-(r.width() / 2 - 12),
+                                (r.width() / 2 - 12)):
+                        p.drawEllipse(QPointF(_cx + _dx, _cy), 1.7, 1.7)
+                else:
+                    for _dy in (-(r.height() / 2 - 12),
+                                (r.height() / 2 - 12)):
+                        p.drawEllipse(QPointF(_cx, _cy + _dy), 1.7, 1.7)
+                p.setPen(_fg)
+                p.setFont(_font(12, QFont.Weight.DemiBold))
+                p.drawText(r, Qt.AlignmentFlag.AlignCenter,
+                           str(len(self._items)))
+                p.end()
+                return
             # 不再在圆里套第二个圈，也不加无意义的小点；只保留主题色数量。
             p.setPen(QColor(accent))
             p.setFont(_font(17, QFont.Weight.DemiBold))
