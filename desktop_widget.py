@@ -2777,7 +2777,7 @@ class WidgetManager(QDialog):
         self.autostart_cb = CheckBox("启动软件时自动显示挂件", page)
         self.autostart_cb.setChecked(bool(opts.get("auto_start", True)))
         self.game_hide_cb = CheckBox("全屏守卫：游戏/全屏时隐藏挂件、浮窗、观测（默认关）", page)
-        self.game_hide_cb.setChecked(bool(opts.get("game_hide", True)))
+        self.game_hide_cb.setChecked(bool(opts.get("game_hide", False)))
         for cb in (self.vertical_cb, self.autohide_cb, self.autostart_cb,
                    self.game_hide_cb):
             cb.setStyleSheet("font-size:12px;")

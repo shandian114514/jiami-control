@@ -502,7 +502,7 @@ class ShortcutCard(QFrame):
     toggled = Signal(bool)
 
     SHORTCUTS = [
-        ("Shift+Q", "全局唤出口令台"),
+        ("未设置", "口令台热键（默认关闭，自行设置）"),
         ("Alt+1…6", "总览 / 设备 / 房间 / 智能 / 类型 / 工具"),
         ("Ctrl+滚轮", "设备页卡片缩放，居中显示百分比"),
         ("Ctrl+R / F5", "刷新设备和场景"),
