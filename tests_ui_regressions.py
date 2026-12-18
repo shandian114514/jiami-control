@@ -1016,6 +1016,18 @@ def test_widget_edge_bar_behavior():
           and w.width() == w.ORB,
           "personalization can disable edge snap, change delay and disable menu animation")
     w.close(); w.deleteLater(); app.processEvents()
+    # hover 模式：点条回球后鼠标仍在球上，应自动继续展开，不用移出再移入。
+    h = DW.DesktopWidget([{"kind": "device", "key": "h1", "name": "灯",
+                           "on": False, "online": True, "control": "power",
+                           "props": {}, "caps": {"has_power": True}}])
+    h._hover_expand = True; h._click_expand = False; h._autohide = False
+    h._cursor_inside = lambda: True
+    h.move(av.left() + 5, av.top() + 120); h.show(); QTest.qWait(260)
+    QTest.mouseClick(h, _QtE.MouseButton.LeftButton, pos=h.rect().center())
+    QTest.qWait(780)
+    check(not h._collapsed and not h._edge_bar,
+          "after edge bar click in hover mode, ball continues into expanded panel")
+    h.close(); h.deleteLater(); app.processEvents()
 
 
 def main():

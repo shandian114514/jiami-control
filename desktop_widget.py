@@ -1343,6 +1343,15 @@ class DesktopWidget(QWidget):
         if self._anchor_pos is not None:
             self.moved.emit(self._anchor_pos.x(), self._anchor_pos.y())
         self._start_edge_idle()
+        # 本来就是「悬停展开」模式时，点条变球后鼠标还在球上：
+        # 短暂停留就继续展开，不用再多做一次“移出再移入”。
+        try:
+            if (getattr(self, "_hover_expand", False) and self.isVisible()
+                    and self._collapsed and not self._edge_bar
+                    and self._cursor_inside() and not self._popup_open()):
+                self._hover_timer.start(260)
+        except Exception:
+            pass
 
     def _start_edge_idle(self):
         self._edge_idle_timer.stop()
