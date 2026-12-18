@@ -914,6 +914,33 @@ def test_widget_details_set_item_does_not_emit():
     wd.close(); wd.deleteLater(); app.processEvents()
 
 
+def test_widget_fan_command_handler():
+    """App 收到挂件风速命令时写的是 fan-level，不是误走温度/亮度分支。"""
+    import types
+    f = object.__new__(AG.App)
+    f._devs = []
+    f.cache = {"air1": {"on": True, "fan": 1, "fan-level": 1}}
+    calls, toasts = [], []
+    f._widget_catalog = lambda: ([{
+        "kind": "device", "key": "air1", "name": "小米巨省电空调",
+        "online": True, "caps": {"fan": True, "bucket": "ac"},
+        "choices": {"fan": [[0, "自动"], [1, "一档"], [2, "二档"]]},
+    }], [])
+    f.service = types.SimpleNamespace(
+        toggle=lambda *a, **k: calls.append((a, k)))
+    f._toast = lambda *a: toasts.append(a)
+    f._refresh_widget = lambda: None
+    AG.App._on_widget_command(f, "device", "air1", "fan", 2)
+    check(calls and calls[-1][0][2] == "fan-level"
+          and calls[-1][0][3] == 2,
+          "fan slider command is written as real fan-level property")
+    check("风速 二档" in calls[-1][1].get("label", ""),
+          "fan command label uses the real option name")
+    check(f.cache["air1"].get("fan") == 2
+          and f.cache["air1"].get("fan-level") == 2,
+          "fan cache alias is updated to avoid bouncing back")
+
+
 def main():
     # 回归测试只能操作内存/临时配置，绝不能改用户的真实配置。这里加一道保险：
     # 内容有变化就恢复并让测试失败（防止某次漏恢复 patched load_cfg 又写回空配置）。
@@ -937,7 +964,8 @@ def main():
                test_widget_tile_click_routes,
                test_widget_enum_brightness, test_widget_enum_rows,
                test_widget_details_more_button,
-               test_widget_details_set_item_does_not_emit):
+               test_widget_details_set_item_does_not_emit,
+               test_widget_fan_command_handler):
         fn()
     try:
         _cfg_after = A.CFG_PATH.read_bytes() if A.CFG_PATH.exists() else None
