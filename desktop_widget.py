@@ -1356,15 +1356,19 @@ class DesktopWidget(QWidget):
     def _start_edge_idle(self):
         self._edge_idle_timer.stop()
         if (getattr(self, "_edge_snap_enabled", True)
-                and self.isVisible() and self._collapsed and not self._edge_bar):
+                and self.isVisible() and not self._edge_bar):
             self._edge_idle_timer.start(self._edge_idle_ms)
 
     def _edge_idle_to_bar(self):
         if (not getattr(self, "_edge_snap_enabled", True)
-                or not self.isVisible() or not self._collapsed or self._edge_bar):
+                or not self.isVisible() or self._edge_bar):
             return
         if self._popup_open():
             self._start_edge_idle()
+            return
+        if not self._collapsed:
+            # 二级菜单关掉、鼠标还停在挂件上时，5 秒无操作也应直接收起成条。
+            self._expand_to(True)
             return
         side = self._near_edge_side() or self._near_edge_side(any_side=True)
         if side:
@@ -1727,6 +1731,8 @@ class DesktopWidget(QWidget):
         self.update()
         if self._autohide and not self._collapsed and not self._cursor_inside():
             self._collapse_timer.start()
+        elif self._autohide and not self._collapsed and not self._popup_open():
+            self._start_edge_idle()
 
     # ---------- 交互 ----------
     def moveEvent(self, e):
@@ -2022,6 +2028,8 @@ class DesktopWidget(QWidget):
             return
         if self._autohide and not self._cursor_inside():
             self._collapse_timer.start()
+        elif self._autohide and not self._collapsed:
+            self._start_edge_idle()
 
     def _details_closed(self):
         self._details_open = False
@@ -2029,6 +2037,8 @@ class DesktopWidget(QWidget):
             return
         if self._autohide and not self._cursor_inside():
             self._collapse_timer.start()
+        elif self._autohide and not self._collapsed:
+            self._start_edge_idle()
 
     # ---------- 绘制 ----------
     def paintEvent(self, e):

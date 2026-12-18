@@ -1020,13 +1020,28 @@ def test_widget_edge_bar_behavior():
     h = DW.DesktopWidget([{"kind": "device", "key": "h1", "name": "灯",
                            "on": False, "online": True, "control": "power",
                            "props": {}, "caps": {"has_power": True}}])
-    h._hover_expand = True; h._click_expand = False; h._autohide = False
+    h._hover_expand = True; h._click_expand = False; h._autohide = True
     h._cursor_inside = lambda: True
     h.move(av.left() + 5, av.top() + 120); h.show(); QTest.qWait(260)
     QTest.mouseClick(h, _QtE.MouseButton.LeftButton, pos=h.rect().center())
     QTest.qWait(780)
     check(not h._collapsed and not h._edge_bar,
           "after edge bar click in hover mode, ball continues into expanded panel")
+    # 二级菜单打开后关闭：鼠标仍停在挂件上（_cursor_inside=True）也要重启 5 秒计时并收起。
+    h._edge_idle_timer.stop()
+    h._show_details(h._items[0], None)
+    QTest.qWait(300)
+    check(h._details is not None and h._details.isVisible()
+          and h._popup_open(),
+          "device details open from expanded widget")
+    h._details.close()
+    QTest.qWait(80)
+    check(h._edge_idle_timer.isActive(),
+          "closing device details restarts idle timer even with cursor still inside")
+    h._edge_idle_to_bar()
+    QTest.qWait(320)
+    check(h._collapsed and h._edge_bar,
+          "after closing details the widget collapses directly to edge bar on idle")
     h.close(); h.deleteLater(); app.processEvents()
 
 
