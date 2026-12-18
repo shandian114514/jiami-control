@@ -227,7 +227,7 @@ class PersonalizeDialog(QDialog):
         self.game_hide = SwitchButton(rc)
         self.game_hide.setOnText("游戏隐藏"); self.game_hide.setOffText("游戏隐藏")
         row(rl, "全屏守卫（隐藏挂件/浮窗/观测）", self.game_hide,
-            "检测到全屏应用时自动收起挂件、浮窗和观测，退出后恢复；默认开启")
+            "检测到全屏应用时自动收起挂件、浮窗和观测，退出后恢复；默认关闭")
 
         self.cmd_click_close = SwitchButton(rc)
         self.cmd_click_close.setOnText("点击外部关闭")

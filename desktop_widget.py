@@ -1091,6 +1091,13 @@ class DesktopWidget(QWidget):
     def _slot_count(self):
         return max(1, min(self.PAGE, len(self._items)))
 
+    def _vertical_height(self, n=None):
+        """竖向展开高度；多页时给底部页码提示留出 14px，避免压住最后一格。"""
+        if n is None:
+            n = max(1, min(len(self._items), self.PAGE))
+        extra = 14 if self._page_count > 1 else 0
+        return 12 + int(n) * 58 + extra
+
     def set_locked(self, on):
         self._locked = bool(on)
         self.update()
@@ -1395,7 +1402,7 @@ class DesktopWidget(QWidget):
                 self.resize(self.ORB, self.ORB)
             return
         if self._vertical:
-            self.resize(176, 12 + n * 58)
+            self.resize(176, self._vertical_height(n))
         else:
             self.resize(12 + n * self.TILE_W + (n - 1) * 8, self.BAR_H)
 
@@ -1649,7 +1656,7 @@ class DesktopWidget(QWidget):
         target = QSize(self.ORB, self.ORB) if collapse else QSize(
             12 + pn * self.TILE_W + (pn - 1) * 8, self.BAR_H)
         if self._vertical and not collapse:
-            target = QSize(176, 12 + max(1, min(len(self._items), 5)) * 58)
+            target = QSize(176, self._vertical_height())
         _old = getattr(self, "_anim", None)
         if _old is not None:
             try:
@@ -2055,7 +2062,7 @@ class DesktopWidget(QWidget):
         if _is_edge_bar:
             _radius = max(0.0, min(r.width(), r.height()) / 2.0)
         else:
-            _expanded_h = (12 + max(1, min(len(self._items), 5)) * 58
+            _expanded_h = (self._vertical_height()
                            if self._vertical else self.BAR_H)
             _morph = max(0.0, min(1.0, (self.height() - self.ORB) /
                                     max(1.0, float(_expanded_h - self.ORB))))
@@ -2745,7 +2752,7 @@ class WidgetManager(QDialog):
         self.autohide_cb.setChecked(bool(opts.get("autohide", True)))
         self.autostart_cb = CheckBox("启动软件时自动显示挂件", page)
         self.autostart_cb.setChecked(bool(opts.get("auto_start", True)))
-        self.game_hide_cb = CheckBox("全屏守卫：游戏/全屏时隐藏挂件、浮窗、观测（默认开）", page)
+        self.game_hide_cb = CheckBox("全屏守卫：游戏/全屏时隐藏挂件、浮窗、观测（默认关）", page)
         self.game_hide_cb.setChecked(bool(opts.get("game_hide", True)))
         for cb in (self.vertical_cb, self.autohide_cb, self.autostart_cb,
                    self.game_hide_cb):

@@ -5469,6 +5469,31 @@ class App:
             return
         try:
             items = self._widget_selected_items()
+            # 后台刷新偶发少返回一个选中项时，不要把挂件设备数短暂从 6 掉到 5：
+            # 按配置里的选中顺序用上一轮条目补齐，避免条上数字/竖排高度抽搐。
+            try:
+                _wi = A.load_cfg().get("widget_items") or {}
+                _order = ([("device", str(x)) for x in (_wi.get("devices") or [])
+                           if str(x) not in ("None", "null", "")]
+                          + [("scene", str(x)) for x in (_wi.get("scenes") or [])
+                             if str(x) not in ("None", "null", "")])
+                _old = list(getattr(self.widget, "_items", []) or [])
+                _oldmap = {(str(x.get("kind") or "device"), str(x.get("key") or "")): x
+                           for x in _old}
+                _newmap = {(str(x.get("kind") or "device"), str(x.get("key") or "")): x
+                           for x in items}
+                _merged = []
+                _seen = set()
+                for _kind, _key in _order:
+                    _k = (_kind, _key)
+                    _it = _newmap.get(_k) or _oldmap.get(_k)
+                    if _it is not None and _k not in _seen:
+                        _seen.add(_k)
+                        _merged.append(_it)
+                if _merged:
+                    items = _merged
+            except Exception:
+                log.debug("挂件目录稳定补齐失败", exc_info=True)
             # 场景条目状态为空，保留 on=False
             for it in items:
                 if it["kind"] == "device":

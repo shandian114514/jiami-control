@@ -1045,6 +1045,47 @@ def test_widget_edge_bar_behavior():
     h.close(); h.deleteLater(); app.processEvents()
 
 
+def test_widget_refresh_keeps_count_and_vertical_footer():
+    """选中项短暂缺失时保持挂件数量稳定；竖排多页页码不压住最后一格。"""
+    import types
+    from PySide6.QtTest import QTest
+    gate = types.SimpleNamespace(
+        _items=[{"kind": "device", "key": "d%d" % i, "name": "设备%d" % i,
+                 "on": False, "online": True, "control": "power",
+                 "props": {}, "caps": {"has_power": True}} for i in range(6)])
+    captured = []
+    gate.set_items = lambda its: captured.append(list(its))
+    f = object.__new__(AG.App)
+    f.widget = gate
+    f.cache = {}
+    f._refresh_device_card = lambda: None
+    f._widget_selected_items = lambda: [
+        {"kind": "device", "key": "d%d" % i, "name": "设备%d" % i,
+         "on": False, "online": True, "control": "power",
+         "props": {}, "caps": {"has_power": True}} for i in range(5)]
+    state, restore = _patch_cfg({"widget_items": {
+        "devices": ["d%d" % i for i in range(6)], "scenes": []}})
+    try:
+        AG.App._refresh_widget(f)
+        check(captured and len(captured[-1]) == 6,
+              "transient missing selected item does not shrink widget count")
+    finally:
+        restore()
+
+    v = DW.DesktopWidget(gate._items)
+    v.set_behavior_opts(False, 5, True)
+    v._vertical = True
+    av = v.screen().availableGeometry()
+    v.move(av.left() + 100, av.top() + 80)
+    v.show(); QTest.qWait(40)
+    v._expand_to(False); QTest.qWait(280)
+    tiles = v.tile_rects()
+    check(len(tiles) == 5 and v._page_count > 1
+          and tiles[-1].bottom() < v.height() - 18,
+          "vertical multi-page last row clears the footer text")
+    v.close(); v.deleteLater(); app.processEvents()
+
+
 def main():
     # 回归测试只能操作内存/临时配置，绝不能改用户的真实配置。这里加一道保险：
     # 内容有变化就恢复并让测试失败（防止某次漏恢复 patched load_cfg 又写回空配置）。
@@ -1071,7 +1112,8 @@ def main():
                test_widget_details_set_item_does_not_emit,
                test_widget_fan_command_handler,
                test_legacy_shiftq_hotkey_is_removed,
-               test_widget_edge_bar_behavior):
+               test_widget_edge_bar_behavior,
+               test_widget_refresh_keeps_count_and_vertical_footer):
         fn()
     try:
         _cfg_after = A.CFG_PATH.read_bytes() if A.CFG_PATH.exists() else None
