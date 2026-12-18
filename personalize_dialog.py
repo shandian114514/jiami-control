@@ -354,13 +354,15 @@ class PersonalizeDialog(QDialog):
 
         for w in (self.glow, self.breath, self.ambient, self.dots, self.chime, self.motion,
                   self.auto_sync, self.flow, self.game_hide, self.dnd,
-                  self.wlock, self.cmd_click_close):
+                  self.wlock, self.cmd_click_close, self.edge_snap,
+                  self.detail_anim):
             w.checkedChanged.connect(self._changed)
         for w in (self.size, self.alpha, self.soft, self.bspeed, self.bdepth,
                   self.aalpha, self.wopacity):
             w.valueChanged.connect(self._changed)
         for w in (self.color, self.acolor, self.speed, self.start_page,
-                  self.sync_interval, self.dnd_from, self.dnd_to):
+                  self.sync_interval, self.dnd_from, self.dnd_to,
+                  self.edge_idle):
             w.currentIndexChanged.connect(self._changed)
         self._apply(opts or self.DEFAULTS)
         self._ready = True

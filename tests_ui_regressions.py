@@ -540,6 +540,15 @@ def test_personalization_keys_persist():
     from personalize_dialog import PersonalizeDialog
     d = PersonalizeDialog({})
     opts = d.options()
+    from PySide6.QtTest import QTest as _QT_P
+    d.edge_snap.setChecked(False)
+    _QT_P.qWait(10)
+    check(not d.edge_idle.isEnabled(),
+          "turning edge snap off disables its idle-delay option immediately")
+    d.edge_snap.setChecked(True)
+    _QT_P.qWait(10)
+    check(d.edge_idle.isEnabled(),
+          "turning edge snap on enables its idle-delay option immediately")
     d.close()
     d.deleteLater()
     sample = dict(opts)
