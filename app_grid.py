@@ -4842,29 +4842,41 @@ class App:
         cfg = A.load_cfg()
         if not bool(cfg.get("shortcuts_enabled", True)):
             return
+        def _safe_combo(combo):
+            # 全局钩子只能用带 Ctrl/Alt/Win 的组合；像 Shift+Q 这种
+            # 正常打字组合绝不能吞键注册，否则 Q 会打不出来。
+            _parts = [p.strip().lower() for p in str(combo or "").split("+")
+                      if p.strip()]
+            _mods = ("ctrl", "control", "alt", "win", "windows", "meta")
+            return any(p in _mods for p in _parts[:-1])
         try:
             cmd_combo = str(cfg.get("command_hotkey") or "").strip()
-            if cmd_combo:
+            if cmd_combo and _safe_combo(cmd_combo):
                 try:
                     h = keyboard.add_hotkey(
                         cmd_combo.lower(),
                         lambda: self.hk_bus.hit.emit("__cmd__"),
-                        suppress=True)
+                        suppress=False)
                 except TypeError:
                     h = keyboard.add_hotkey(
                         cmd_combo.lower(),
                         lambda: self.hk_bus.hit.emit("__cmd__"))
                 self._hk_handles.append(h)
+            elif cmd_combo:
+                log.warning("已忽略不安全的全局热键（需带 Ctrl/Alt/Win）: %s", cmd_combo)
         except Exception as e:
             log.warning("口令快捷键注册失败：%s", e)
         for sid, combo in (cfg.get("scene_hotkeys") or {}).items():
             if not combo:
                 continue
+            if not _safe_combo(combo):
+                log.warning("已忽略不安全的场景全局热键: %s", combo)
+                continue
             try:
                 try:
                     h = keyboard.add_hotkey(
                         combo.lower(), lambda s=sid: self.hk_bus.hit.emit(s),
-                        suppress=True)
+                        suppress=False)
                 except TypeError:
                     h = keyboard.add_hotkey(
                         combo.lower(), lambda s=sid: self.hk_bus.hit.emit(s))
@@ -6508,8 +6520,17 @@ class App:
 
     def _set_command_hotkey(self, combo):
         try:
+            _combo = str(combo or "").strip()
+            if _combo.lower().replace(" ", "") == "shift+q":
+                self._toast("Shift+Q 太常用；请用 Ctrl / Alt / Win 组合，例如 Ctrl+Alt+Q")
+                try:
+                    self.win.page_tools.set_command_hotkey(
+                        A.load_cfg().get("command_hotkey") or "ctrl+alt+q")
+                except Exception:
+                    pass
+                return
             cfg = A.load_cfg()
-            cfg["command_hotkey"] = str(combo or "")
+            cfg["command_hotkey"] = _combo
             A.save_cfg(cfg)
             self._register_hotkeys()
             try:

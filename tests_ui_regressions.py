@@ -941,6 +941,21 @@ def test_widget_fan_command_handler():
           "fan cache alias is updated to avoid bouncing back")
 
 
+def test_legacy_shiftq_hotkey_is_removed():
+    """旧的默认全局 Shift+Q 会吞掉正常输入的 Q，命令台热键要迁到安全组合。"""
+    check(A._default_cfg().get("command_hotkey") == "ctrl+alt+q",
+          "command palette keeps a safe ctrl+alt+q hotkey by default")
+    check(A._normalize_cfg({"command_hotkey": "shift+q"}).get("command_hotkey")
+          == "ctrl+alt+q",
+          "legacy default shift+q hotkey is migrated to ctrl+alt+q")
+    check(A._normalize_cfg({"command_hotkey": "ctrl+alt+q"}).get("command_hotkey")
+          == "ctrl+alt+q",
+          "explicit safe modifier hotkey is preserved")
+    check(all(not (v or "").strip()
+              for v in A._default_cfg().get("hotkeys", {}).values()),
+          "other global hotkeys stay unused/closed")
+
+
 def main():
     # 回归测试只能操作内存/临时配置，绝不能改用户的真实配置。这里加一道保险：
     # 内容有变化就恢复并让测试失败（防止某次漏恢复 patched load_cfg 又写回空配置）。
@@ -965,7 +980,8 @@ def main():
                test_widget_enum_brightness, test_widget_enum_rows,
                test_widget_details_more_button,
                test_widget_details_set_item_does_not_emit,
-               test_widget_fan_command_handler):
+               test_widget_fan_command_handler,
+               test_legacy_shiftq_hotkey_is_removed):
         fn()
     try:
         _cfg_after = A.CFG_PATH.read_bytes() if A.CFG_PATH.exists() else None

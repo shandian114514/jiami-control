@@ -663,7 +663,7 @@ def _load_cfg_raw() -> dict:
             "widget_items": data.get("widget_items") or {},
             "widget_pos": data.get("widget_pos") or [],
             "schedules": data.get("schedules") or [],
-            "command_hotkey": str(data.get("command_hotkey", "shift+q") or ""),
+            "command_hotkey": str(data.get("command_hotkey", "ctrl+alt+q") or ""),
             "readonly_mode": bool(data.get("readonly_mode")),
             "app_lock": data.get("app_lock") or {},
             "sched_last": data.get("sched_last") or {},
@@ -706,7 +706,7 @@ def _default_cfg():
         "scene_hotkeys": {}, "link_groups": [], "tray_hint_shown": False,
         "gang_map": {}, "bindings": {}, "unprotect": [],
         "local_scenes": [], "widget_items": {}, "widget_pos": [],
-        "schedules": [], "command_hotkey": "shift+q", "readonly_mode": False,
+        "schedules": [], "command_hotkey": "ctrl+alt+q", "readonly_mode": False,
         "app_lock": {}, "voice_auto": True, "end_game_mode": "",
         "sched_last": {}, "room_icons": {}, "float_widgets": [], "desktop_floats": [],
         "device_float": {},
@@ -793,6 +793,10 @@ def _normalize_cfg(raw):
         base["device_float"] = {}
     base["confirm_toggle"] = [str(x) for x in _as_list(base["confirm_toggle"])]
     base["command_hotkey"] = _as_str(base["command_hotkey"])
+    # 旧的默认全局热键 Shift+Q 会吞掉正常输入的 Q（suppress=True），
+    # 看起来像键盘失灵。1.2.1 起迁移为带修饰键的安全组合，命令台保留。
+    if base["command_hotkey"].strip().lower().replace(" ", "") == "shift+q":
+        base["command_hotkey"] = "ctrl+alt+q"
     base["end_game_mode"] = base["end_game_mode"] if base["end_game_mode"] in ("float", "pin", "off") else ""
     base["readonly_mode"] = bool(base["readonly_mode"])
     base["voice_auto"] = bool(base["voice_auto"])
