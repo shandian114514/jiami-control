@@ -2028,13 +2028,26 @@ class DesktopWidget(QWidget):
             av = self._avail_rect()
             if av.isEmpty():
                 return
-            nx = max(av.left(), min(self.x(), av.right() - self.width() + 1))
-            ny = max(av.top(), min(self.y(), av.bottom() - self.height() + 1))
+            if (not self._collapsed and self._anchor_pos is not None):
+                # 横/竖切换后以原小球锚点为基准重新贴边，避免右侧/底部切换后
+                # 窗口缩窄却留在以前展开宽度对应的 left 上，看起来跳离边缘。
+                nx = self._anchor_pos.x()
+                ny = self._anchor_pos.y()
+                if nx + self.width() - 1 > av.right():
+                    nx = av.right() - self.width() + 1
+                if ny + self.height() - 1 > av.bottom():
+                    ny = av.bottom() - self.height() + 1
+                nx = max(av.left(), nx)
+                ny = max(av.top(), ny)
+                self._expand_dx = nx - self._anchor_pos.x()
+                self._expand_dy = ny - self._anchor_pos.y()
+            else:
+                nx = max(av.left(), min(self.x(),
+                                        av.right() - self.width() + 1))
+                ny = max(av.top(), min(self.y(),
+                                       av.bottom() - self.height() + 1))
             if (nx, ny) != (self.x(), self.y()):
                 self.move(nx, ny)
-                if not self._collapsed and self._anchor_pos is not None:
-                    self._expand_dx = self.x() - self._anchor_pos.x()
-                    self._expand_dy = self.y() - self._anchor_pos.y()
         except Exception:
             pass
 

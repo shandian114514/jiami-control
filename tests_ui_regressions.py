@@ -1052,6 +1052,22 @@ def test_widget_edge_bar_behavior():
     check(h._collapsed and h._edge_bar,
           "after closing details the widget collapses directly to edge bar on idle")
     h.close(); h.deleteLater(); app.processEvents()
+    # 右侧锚点切竖向后应重新贴住右边缘，而不是停在旧横向宽度对应的 left。
+    r = DW.DesktopWidget([{"kind": "device", "key": "r1", "name": "灯",
+                           "on": False, "online": True, "control": "power",
+                           "props": {}, "caps": {"has_power": True}}])
+    r._hover_expand = False; r._click_expand = False; r._autohide = False
+    r.move(av.right() - r.ORB + 1, av.top() + 120)
+    r.show(); QTest.qWait(260)
+    check(r._edge_bar and r._edge_side == "right",
+          "widget snaps to right edge as vertical bar")
+    QTest.mouseClick(r, _QtE.MouseButton.LeftButton, pos=r.rect().center())
+    QTest.qWait(260)
+    r._expand_to(False); QTest.qWait(260)
+    r._toggle_vertical(); QTest.qWait(20)
+    check(r.x() + r.width() - 1 == av.right(),
+          "right-edge orientation toggle re-anchors the narrower vertical panel")
+    r.close(); r.deleteLater(); app.processEvents()
 
 
 def test_widget_refresh_keeps_count_and_vertical_footer():
