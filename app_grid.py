@@ -504,6 +504,7 @@ class App:
             cfg["dashboard_style"] = str(after.get("dashboard_style") or "classic")
             A.save_cfg(cfg)
             self._apply_sync_config(after)
+            self._apply_widget_behavior(after)
             try:
                 self.win.page_tools.set_personalization(after)
             except Exception:
@@ -516,7 +517,8 @@ class App:
                     pg.set_style(cfg["dashboard_style"])
             except Exception:
                 pass
-            _live = {"dashboard_style", "auto_sync", "sync_interval"}
+            _live = {"dashboard_style", "auto_sync", "sync_interval",
+                     "edge_snap", "edge_idle_sec", "detail_anim"}
             _need_restart = any(before.get(k) != after.get(k)
                                 for k in after if k not in _live)
             if _need_restart and RestartDialog(self.win).show_centered() == 1:
@@ -560,9 +562,21 @@ class App:
         except Exception:
             pass
 
+    def _apply_widget_behavior(self, opts):
+        try:
+            if self.widget is not None:
+                _o = dict(opts or {})
+                self.widget.set_behavior_opts(
+                    bool(_o.get("edge_snap", True)),
+                    int(_o.get("edge_idle_sec") or 5),
+                    bool(_o.get("detail_anim", True)))
+        except Exception:
+            pass
+
     def _save_personalization(self, opts):
         try:
             self._apply_widget_opacity(opts)
+            self._apply_widget_behavior(opts)
             self.win.apply_personalization(opts)
             self.win.page_tools.set_personalization(opts)
             self._apply_sync_config(opts)
@@ -5504,6 +5518,7 @@ class App:
             self.widget.hideRequested.connect(self._hide_widget)
             self.widget.exitRequested.connect(self.quit)
             self.widget.moved.connect(self._save_widget_pos)
+            self.widget.orientationChanged.connect(self._save_widget_vertical)
             cfg = A.load_cfg().get("widget_items") or {}
             self.widget.set_layout_opts(
                 bool(cfg.get("vertical")),
@@ -5513,6 +5528,11 @@ class App:
             self.widget.set_visual_opts(
                 cfg.get("accent") or "blue", bool(cfg.get("glow", True)),
                 cfg.get("density") or "standard")
+            _pw = A.load_cfg().get("personalization") or {}
+            self.widget.set_behavior_opts(
+                bool(_pw.get("edge_snap", True)),
+                int(_pw.get("edge_idle_sec") or 5),
+                bool(_pw.get("detail_anim", True)))
             self._apply_widget_opacity(
                 (A.load_cfg().get("personalization") or {}))
             pos = A.load_cfg().get("widget_pos") or []
@@ -5567,6 +5587,19 @@ class App:
             A.save_cfg(cfg)
         except Exception:
             log.debug("保存挂件位置失败", exc_info=True)
+
+    def _save_widget_vertical(self, vertical):
+        try:
+            cfg = A.load_cfg()
+            wi = dict(cfg.get("widget_items") or {})
+            wi["vertical"] = bool(vertical)
+            cfg["widget_items"] = wi
+            A.save_cfg(cfg)
+            self._widget_cfg = wi
+            self._toast("挂件已切换为%s" % ("竖向" if vertical else "横向"),
+                        ok=True)
+        except Exception:
+            log.debug("保存挂件方向失败", exc_info=True)
 
     def _reset_window_geometry(self):
         try:

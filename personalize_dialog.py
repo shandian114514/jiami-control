@@ -36,12 +36,14 @@ class PersonalizeDialog(QDialog):
         "start_page": "dashboard", "dashboard_style": "classic",
         "auto_sync": True, "sync_interval": 10,
     "flow": True, "game_hide": False, "widget_opacity": 100,
+        "edge_snap": True, "edge_idle_sec": 5, "detail_anim": True,
         "dnd_enabled": False, "dnd_from": 22, "dnd_to": 7,
         "widget_lock": False, "cmd_click_close": True,
     }
     COLORS = (("blue", "雾蓝"), ("mint", "薄荷"), ("violet", "紫罗兰"),
               ("amber", "琥珀"), ("rose", "玫瑰"))
     SPEEDS = (16, 24, 40)
+    EDGE_IDLE = (3, 5, 8, 10)
 
     def __init__(self, opts=None, parent=None):
         super().__init__(parent)
@@ -243,6 +245,20 @@ class PersonalizeDialog(QDialog):
         self.wlock.setOnText("锁定"); self.wlock.setOffText("锁定")
         row(rl, "锁定挂件位置", self.wlock, "防止误拖动，仍可点击设备")
 
+        self.edge_snap = SwitchButton(rc)
+        self.edge_snap.setOnText("贴边吸附"); self.edge_snap.setOffText("贴边吸附")
+        row(rl, "挂件贴边自动收成条", self.edge_snap,
+            "小球靠近屏幕边缘时自动吸附成胶囊条；关闭后保持普通小球")
+        self.edge_idle = ComboBox(rc)
+        for _n in ("3 秒", "5 秒", "8 秒", "10 秒"):
+            self.edge_idle.addItem(_n)
+        row(rl, "自动成条等待", self.edge_idle,
+            "小球出现后多久没点击自动收成条")
+        self.detail_anim = SwitchButton(rc)
+        self.detail_anim.setOnText("菜单动画"); self.detail_anim.setOffText("菜单动画")
+        row(rl, "设备二级菜单淡入上滑", self.detail_anim,
+            "打开设备属性小窗时淡入并轻微上滑；关闭后直接显示")
+
         self.start_page = ComboBox(rc)
         for _v, _n in (("dashboard", "总览"), ("devices", "设备"), ("smart", "智能")):
             self.start_page.addItem(_n)
@@ -418,6 +434,13 @@ class PersonalizeDialog(QDialog):
         except Exception:
             self.wopacity.setValue(100)
         self.wlock.setChecked(bool(o.get("widget_lock", False)))
+        self.edge_snap.setChecked(bool(o.get("edge_snap", True)))
+        try:
+            self.edge_idle.setCurrentIndex(
+                self.EDGE_IDLE.index(int(o.get("edge_idle_sec") or 5)))
+        except Exception:
+            self.edge_idle.setCurrentIndex(1)
+        self.detail_anim.setChecked(bool(o.get("detail_anim", True)))
         self.dnd.setChecked(bool(o.get("dnd_enabled", False)))
         try:
             self.dnd_from.setCurrentIndex(int(o.get("dnd_from") or 22))
@@ -462,6 +485,7 @@ class PersonalizeDialog(QDialog):
         a = self.ambient.isChecked()
         self.acolor.setEnabled(a); self.aalpha.setEnabled(a)
         self.sync_interval.setEnabled(self.auto_sync.isChecked())
+        self.edge_idle.setEnabled(self.edge_snap.isChecked())
         _d = self.dnd.isChecked()
         self.dnd_from.setEnabled(_d); self.dnd_to.setEnabled(_d)
 
@@ -495,6 +519,11 @@ class PersonalizeDialog(QDialog):
             "cmd_click_close": bool(self.cmd_click_close.isChecked()),
             "widget_opacity": int(self.wopacity.value()),
             "widget_lock": bool(self.wlock.isChecked()),
+            "edge_snap": bool(self.edge_snap.isChecked()),
+            "edge_idle_sec": self.EDGE_IDLE[
+                max(0, min(len(self.EDGE_IDLE) - 1,
+                           self.edge_idle.currentIndex()))],
+            "detail_anim": bool(self.detail_anim.isChecked()),
             "dnd_enabled": bool(self.dnd.isChecked()),
             "dnd_from": max(0, min(23, self.dnd_from.currentIndex())),
             "dnd_to": max(0, min(23, self.dnd_to.currentIndex())),

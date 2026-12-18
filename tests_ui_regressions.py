@@ -949,6 +949,10 @@ def test_legacy_shiftq_hotkey_is_removed():
           "global shortcuts master switch defaults off")
     check(A._default_cfg()["personalization"].get("game_hide") is False,
           "fullscreen guard defaults off")
+    _pd = A._default_cfg()["personalization"]
+    check(_pd.get("edge_snap") is True and _pd.get("edge_idle_sec") == 5
+          and _pd.get("detail_anim") is True,
+          "edge snap, idle delay and menu animation have personalization defaults")
     check(A._normalize_cfg({"command_hotkey": "shift+q"}).get("command_hotkey")
           == "",
           "legacy default shift+q hotkey is cleared")
@@ -990,6 +994,27 @@ def test_widget_edge_bar_behavior():
     QTest.qWait(260)
     check(w._edge_bar and w._edge_side == "left",
           "idle ball automatically snaps back to an edge bar")
+    # 展开面板后鼠标移开：直接收成边缘条，不经过小球中转。
+    w._edge_bar = False
+    w._expand_to(False); QTest.qWait(260)
+    w._expand_to(True); QTest.qWait(300)
+    check(w._collapsed and w._edge_bar and w.width() == w.EDGE_BAR_THICK
+          and w.height() == w.EDGE_BAR_LONG,
+          "leaving an expanded widget near edge collapses directly to the edge bar")
+    got_dir = []
+    w.orientationChanged.connect(lambda v: got_dir.append(bool(v)))
+    w._toggle_vertical()
+    check(w._vertical is True and got_dir == [True],
+          "context-menu orientation toggle switches to vertical and notifies App")
+    w._toggle_vertical()
+    check(w._vertical is False and got_dir == [True, False],
+          "second orientation toggle switches back to horizontal")
+    w.set_behavior_opts(False, 8, False)
+    QTest.qWait(260)
+    check(not w._edge_snap_enabled and w._edge_idle_timer.interval() == 8000
+          and w._detail_anim is False and not w._edge_bar
+          and w.width() == w.ORB,
+          "personalization can disable edge snap, change delay and disable menu animation")
     w.close(); w.deleteLater(); app.processEvents()
 
 

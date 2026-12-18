@@ -158,6 +158,8 @@ class WidgetDetails(QDialog):
         self._pos_step = 1
         self._activated = False
         self._fading_out = False
+        self._anim_enabled = True
+        self._slide_anim = None
         self.setMouseTracking(True)
         self._leave_timer = QTimer(self)
         self._leave_timer.setSingleShot(True)
@@ -410,6 +412,9 @@ class WidgetDetails(QDialog):
             _fade = getattr(self, "_fade", None)
             if _fade is not None:
                 _fade.stop()
+            _slide = getattr(self, "_slide_anim", None)
+            if _slide is not None:
+                _slide.stop()
         except Exception:
             pass
         try:
@@ -731,17 +736,41 @@ class WidgetDetails(QDialog):
             self.move(x, y)
         was = self.isVisible()
         if not was:
+            _final_pos = QPoint(self.pos())
+            _animate = bool(getattr(self, "_anim_enabled", True))
+            if _animate:
+                _start_y = _final_pos.y() + 8
+                try:
+                    _av = self.screen().availableGeometry()
+                    if _start_y + self.height() - 1 > _av.bottom():
+                        _start_y = max(_av.top(), _final_pos.y() - 8)
+                except Exception:
+                    _start_y = _final_pos.y() + 8
+                self.setWindowOpacity(0.0)
+                self.move(_final_pos.x(), _start_y)
+            else:
+                self.setWindowOpacity(1.0)
             self.show(); self.raise_(); self.activateWindow()
             _win32_topmost(self)
             QTimer.singleShot(320, self._mark_activated)
-            try:
-                self.setWindowOpacity(0.0)
-                a = QPropertyAnimation(self, b"windowOpacity", self)
-                a.setDuration(150); a.setStartValue(0.0); a.setEndValue(1.0)
-                a.setEasingCurve(QEasingCurve.Type.OutCubic); a.start()
-                self._fade = a
-            except Exception:
-                self.setWindowOpacity(1.0)
+            if _animate:
+                try:
+                    a = QPropertyAnimation(self, b"windowOpacity", self)
+                    a.setDuration(180); a.setStartValue(0.0); a.setEndValue(1.0)
+                    a.setEasingCurve(QEasingCurve.Type.OutCubic); a.start()
+                    self._fade = a
+                    s = QPropertyAnimation(self, b"pos", self)
+                    s.setDuration(190)
+                    s.setStartValue(QPoint(_final_pos.x(), _start_y))
+                    s.setEndValue(_final_pos)
+                    s.setEasingCurve(QEasingCurve.Type.OutCubic)
+                    s.start()
+                    self._slide_anim = s
+                except Exception:
+                    self.setWindowOpacity(1.0)
+                    self.move(_final_pos)
+            else:
+                self.move(_final_pos)
         else:
             # 实时刷新只更新内容，不重新 activate，否则每 4 秒抢一次焦点
             _win32_topmost(self)
@@ -761,6 +790,8 @@ class WidgetDetails(QDialog):
             self._topmost_timer.stop()
             self._leave_timer.stop()
             self._fade.stop()
+            if self._slide_anim is not None:
+                self._slide_anim.stop()
         except Exception:
             pass
         self._fading_out = False
@@ -896,6 +927,7 @@ class DesktopWidget(QWidget):
     hideRequested = Signal()
     exitRequested = Signal()
     moved = Signal(int, int)
+    orientationChanged = Signal(bool)
 
     TILE_W = 168
     BAR_H = 84
@@ -959,9 +991,12 @@ class DesktopWidget(QWidget):
         self._edge_bar = False
         self._edge_side = None
         self._edge_hover = False
+        self._edge_snap_enabled = True
+        self._detail_anim = True
+        self._edge_idle_ms = int(self.EDGE_IDLE_MS)
         self._edge_idle_timer = QTimer(self)
         self._edge_idle_timer.setSingleShot(True)
-        self._edge_idle_timer.setInterval(self.EDGE_IDLE_MS)
+        self._edge_idle_timer.setInterval(self._edge_idle_ms)
         self._edge_idle_timer.timeout.connect(self._edge_idle_to_bar)
         self._accent_key = "blue"
         self._glow = True
@@ -1012,6 +1047,11 @@ class DesktopWidget(QWidget):
             except Exception:
                 pass
             try:
+                self._details._anim_enabled = bool(
+                    getattr(self, "_detail_anim", True))
+            except Exception:
+                pass
+            try:
                 self._details.positionSet.connect(self._pos_from_details)
                 self._details.powerSet.connect(
                     lambda v: self._emit_command("on", bool(v)))
@@ -1054,6 +1094,31 @@ class DesktopWidget(QWidget):
     def set_locked(self, on):
         self._locked = bool(on)
         self.update()
+
+    def set_behavior_opts(self, edge_snap=None, edge_idle_sec=None,
+                          detail_anim=None):
+        """个性化：贴边吸附/自动成条等待/二级菜单动画。"""
+        if edge_idle_sec is not None:
+            try:
+                self._edge_idle_ms = max(2, min(60, int(edge_idle_sec))) * 1000
+                self._edge_idle_timer.setInterval(self._edge_idle_ms)
+            except Exception:
+                pass
+        if detail_anim is not None:
+            self._detail_anim = bool(detail_anim)
+            try:
+                if self._details is not None:
+                    self._details._anim_enabled = self._detail_anim
+            except Exception:
+                pass
+        if edge_snap is not None:
+            self._edge_snap_enabled = bool(edge_snap)
+            if not self._edge_snap_enabled:
+                self._edge_idle_timer.stop()
+                if self._edge_bar:
+                    self._ball_from_edge(True)
+            elif self._collapsed and self.isVisible() and not self._edge_bar:
+                self._after_collapse_edge()
 
     def set_layout_opts(self, vertical=False, autohide=True,
                         hover_expand=True, click_expand=True):
@@ -1148,12 +1213,12 @@ class DesktopWidget(QWidget):
             return QSize(self.EDGE_BAR_LONG, self.EDGE_BAR_THICK)
         return QSize(self.EDGE_BAR_THICK, self.EDGE_BAR_LONG)
 
-    def _near_edge_side(self, threshold=None, any_side=False):
+    def _near_edge_side(self, threshold=None, any_side=False, rect=None):
         """返回离小球最近的可用屏幕边缘；any_side=False 时只在阈值内吸附。"""
         av = self._avail_rect()
         if av.isEmpty():
             return None
-        g = self.geometry()
+        g = rect if rect is not None else self.geometry()
         dist = {
             "left": g.left() - av.left(),
             "right": av.right() - g.right(),
@@ -1166,14 +1231,18 @@ class DesktopWidget(QWidget):
             return side
         return None
 
-    def _edge_bar_rect(self, side):
+    def _edge_bar_rect(self, side, center=None):
         av = self._avail_rect()
         w, h = self._edge_bar_size().width(), self._edge_bar_size().height()
         if side in ("top", "bottom"):
             w, h = self.EDGE_BAR_LONG, self.EDGE_BAR_THICK
         else:
             w, h = self.EDGE_BAR_THICK, self.EDGE_BAR_LONG
-        _cx, _cy = self.x() + self.width() // 2, self.y() + self.height() // 2
+        if center is not None:
+            _cx, _cy = center.x(), center.y()
+        else:
+            _cx, _cy = (self.x() + self.width() // 2,
+                        self.y() + self.height() // 2)
         if side == "left":
             x, y = av.left(), _cy - h // 2
         elif side == "right":
@@ -1188,7 +1257,7 @@ class DesktopWidget(QWidget):
 
     def _snap_edge_bar(self, side=None, animate=True):
         """小球贴到屏幕边缘后，收成一条明显可见的胶囊条。"""
-        if not self._collapsed:
+        if not self._collapsed or not getattr(self, "_edge_snap_enabled", True):
             return
         if side is None:
             side = self._near_edge_side()
@@ -1277,11 +1346,13 @@ class DesktopWidget(QWidget):
 
     def _start_edge_idle(self):
         self._edge_idle_timer.stop()
-        if self.isVisible() and self._collapsed and not self._edge_bar:
-            self._edge_idle_timer.start(self.EDGE_IDLE_MS)
+        if (getattr(self, "_edge_snap_enabled", True)
+                and self.isVisible() and self._collapsed and not self._edge_bar):
+            self._edge_idle_timer.start(self._edge_idle_ms)
 
     def _edge_idle_to_bar(self):
-        if not self.isVisible() or not self._collapsed or self._edge_bar:
+        if (not getattr(self, "_edge_snap_enabled", True)
+                or not self.isVisible() or not self._collapsed or self._edge_bar):
             return
         if self._popup_open():
             self._start_edge_idle()
@@ -1292,6 +1363,9 @@ class DesktopWidget(QWidget):
 
     def _after_collapse_edge(self):
         if not self._collapsed or self._edge_bar:
+            return
+        if not getattr(self, "_edge_snap_enabled", True):
+            self._edge_idle_timer.stop()
             return
         side = self._near_edge_side()
         if side:
@@ -1585,6 +1659,19 @@ class DesktopWidget(QWidget):
                                             scr.right() - target.width() + 1)),
                         max(scr.top(), min(_tp.y(),
                                            scr.bottom() - target.height() + 1)))
+            # 收起时如果锚点在边缘附近，直接以“条”为目标，不走小球中转。
+            _side = (self._near_edge_side(rect=QRect(_tp, QSize(self.ORB,
+                                                                 self.ORB)))
+                     if getattr(self, "_edge_snap_enabled", True) else None)
+            if _side:
+                self._edge_bar = True
+                self._edge_side = _side
+                self._anchor_pos = QPoint(_tp)
+                _ctr = QPoint(_tp.x() + self.ORB // 2,
+                              _tp.y() + self.ORB // 2)
+                target_rect = self._edge_bar_rect(_side, center=_ctr)
+            else:
+                target_rect = QRect(_tp, target)
         else:
             self._expanding = True
             if scr is not None:
@@ -1597,7 +1684,7 @@ class DesktopWidget(QWidget):
             if self._anchor_pos is not None:
                 self._expand_dx = _tp.x() - self._anchor_pos.x()
                 self._expand_dy = _tp.y() - self._anchor_pos.y()
-        target_rect = QRect(_tp, target)
+            target_rect = QRect(_tp, target)
         a = QPropertyAnimation(self, b"geometry", self)
         a.setDuration(220)
         a.setStartValue(start_rect)
@@ -1620,7 +1707,10 @@ class DesktopWidget(QWidget):
     def _finish_collapse(self):
         self._expanding = False
         self.update()
-        self.moved.emit(self.x(), self.y())
+        if getattr(self, "_edge_bar", False) and self._anchor_pos is not None:
+            self.moved.emit(self._anchor_pos.x(), self._anchor_pos.y())
+        else:
+            self.moved.emit(self.x(), self.y())
         self._after_collapse_edge()
 
     def _finish_expand(self):
@@ -1877,6 +1967,8 @@ class DesktopWidget(QWidget):
                 self._page_items()[idx], e.globalPos()))
             m.addSeparator()
         m.addAction("管理挂件…", self.manageRequested.emit)
+        m.addAction("切换为横向" if getattr(self, "_vertical", False)
+                    else "切换为竖向", self._toggle_vertical)
         m.addAction("收起" if not self._collapsed else "展开",
                     lambda: self._expand_to(not self._collapsed))
         m.addSeparator()
@@ -1884,6 +1976,34 @@ class DesktopWidget(QWidget):
         m.addAction("退出嘉米智控", self.exitRequested.emit)
         m.exec(e.globalPos())
         self._menu = None
+
+    def _toggle_vertical(self):
+        self._vertical = not bool(getattr(self, "_vertical", False))
+        try:
+            self._resize_to_items()
+            self._clamp_to_screen_keep_anchor()
+        except Exception:
+            pass
+        self.update()
+        try:
+            self.orientationChanged.emit(bool(self._vertical))
+        except Exception:
+            pass
+
+    def _clamp_to_screen_keep_anchor(self):
+        try:
+            av = self._avail_rect()
+            if av.isEmpty():
+                return
+            nx = max(av.left(), min(self.x(), av.right() - self.width() + 1))
+            ny = max(av.top(), min(self.y(), av.bottom() - self.height() + 1))
+            if (nx, ny) != (self.x(), self.y()):
+                self.move(nx, ny)
+                if not self._collapsed and self._anchor_pos is not None:
+                    self._expand_dx = self.x() - self._anchor_pos.x()
+                    self._expand_dy = self.y() - self._anchor_pos.y()
+        except Exception:
+            pass
 
     def _menu_closed(self):
         self._menu_open = False

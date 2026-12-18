@@ -722,7 +722,9 @@ def _default_cfg():
                             "motion": True, "dots": False, "ambient": False,
                             "ambient_color": "blue", "ambient_alpha": 0,
                             "start_page": "dashboard", "auto_sync": True,
-                            "sync_interval": 10, "flow": True, "game_hide": False},
+                            "sync_interval": 10, "flow": True, "game_hide": False,
+                            "edge_snap": True, "edge_idle_sec": 5,
+                            "detail_anim": True},
     }
 
 
@@ -833,6 +835,9 @@ def _normalize_cfg(raw):
         # 保存后下一次 load_cfg 就被丢掉（透明度、锁定、免打扰、全屏隐藏、
         # 点击外部关闭口令台全部会失效）。这里按面板的 DEFAULTS 补齐。
         "game_hide": bool(_p.get("game_hide", False)),
+        "edge_snap": bool(_p.get("edge_snap", True)),
+        "edge_idle_sec": _pi("edge_idle_sec", 5, 2, 30),
+        "detail_anim": bool(_p.get("detail_anim", True)),
         "widget_opacity": _pi("widget_opacity", 100, 55, 100),
         "widget_lock": bool(_p.get("widget_lock", False)),
         "dnd_enabled": bool(_p.get("dnd_enabled", False)),
