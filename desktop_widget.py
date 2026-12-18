@@ -1204,6 +1204,8 @@ class DesktopWidget(QWidget):
     def wheelEvent(self, e):
         if self._page_count > 1:
             self._switch_page(-1 if e.angleDelta().y() > 0 else 1)
+            if not self._collapsed and self._autohide and not self._popup_open():
+                self._start_edge_idle()
             e.accept(); return
         super().wheelEvent(e)
 
@@ -1638,6 +1640,8 @@ class DesktopWidget(QWidget):
     def _maybe_collapse(self):
         if getattr(self, "_expanding", False):
             return
+        if self._collapsed:
+            return
         if self._popup_open():
             return
         if self._autohide and not self._cursor_inside():
@@ -1794,6 +1798,8 @@ class DesktopWidget(QWidget):
                     self._ball_from_edge()
             else:
                 self._after_collapse_edge()
+        elif self._autohide and not self._popup_open():
+            self._start_edge_idle()
         try:
             if self.isVisible():
                 self._topmost_timer.start()
@@ -1887,6 +1893,11 @@ class DesktopWidget(QWidget):
             self._drag_from = None
             super().mouseReleaseEvent(e)
             return
+        # 普通点击（开关药丸/翻页/空白）不会弹二级菜单，也必须重新开始空闲计时；
+        # 拖动则在 _finish_system_move / moved 分支里处理。
+        if (not self._collapsed and self._autohide
+                and not self._popup_open()):
+            self._start_edge_idle()
         if getattr(self, "_system_moving", False):
             self._finish_system_move()
             self._press_pos = None

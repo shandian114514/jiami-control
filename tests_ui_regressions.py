@@ -1084,6 +1084,23 @@ def test_widget_refresh_keeps_count_and_vertical_footer():
           and tiles[-1].bottom() < v.height() - 18,
           "vertical multi-page last row clears the footer text")
     v.close(); v.deleteLater(); app.processEvents()
+    # 普通点击（翻页/开关药丸）后也必须重新开始 5 秒空闲计时。
+    from PySide6.QtCore import QPoint, Qt as _QtI
+    g = DW.DesktopWidget(gate._items)
+    g._autohide = True
+    g._hover_expand = False
+    g._cursor_inside = lambda: True
+    av2 = g.screen().availableGeometry()
+    g.move(av2.left() + 100, av2.top() + 80)
+    g.show(); QTest.qWait(40)
+    g._expand_to(False); QTest.qWait(280)
+    g._edge_idle_timer.stop()
+    QTest.mouseClick(g, _QtI.MouseButton.LeftButton,
+                     pos=QPoint(g.width() // 2, g.height() - 10))
+    QTest.qWait(80)
+    check(g._edge_idle_timer.isActive() and g._page == 1,
+          "normal footer click restarts the 5 second idle timer after page flip")
+    g.close(); g.deleteLater(); app.processEvents()
 
 
 def main():
