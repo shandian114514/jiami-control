@@ -1155,6 +1155,16 @@ def test_on_values_filters_all_recent_on_aliases():
     check(f.cache["air"].get("on") is False
           and f.cache["air"].get("on-2") is False,
           "filtered stale aliases do not overwrite the just-written off cache")
+    # 非零数值不能按 bool 当成相等：亮度 50 刚写入时，云端旧值 49 要被过滤。
+    f.cache["air"]["brightness"] = 50
+    f._recent_writes = {"air": ("brightness", 50, time.time())}
+    vals = {"air": {"brightness": 49, "temp": 25}}
+    AG.App._on_values(f, vals)
+    check(vals["air"] == {"temp": 25},
+          "numeric recent-write guard compares values, not truthiness")
+    check(f.cache["air"].get("brightness") == 50
+          and f.cache["air"].get("temp") == 25,
+          "fresh non-write fields pass while stale numeric write is filtered")
 
 
 def main():

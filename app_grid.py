@@ -43,6 +43,16 @@ LOG_DIR = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "JiaMiControl
 log = logging.getLogger("app")
 
 
+def _recent_value_same(a, b):
+    """比较最近写入值与云端值；数值不能被 bool() 压成同一个真值。"""
+    if isinstance(a, bool) or isinstance(b, bool):
+        return bool(a) == bool(b)
+    try:
+        return abs(float(a) - float(b)) < 1e-6
+    except Exception:
+        return str(a) == str(b)
+
+
 def enable_high_dpi():
     for name in ("AA_EnableHighDpiScaling", "AA_UseHighDpiPixmaps"):
         attr = getattr(Qt.ApplicationAttribute, name, None)
@@ -1753,7 +1763,8 @@ class App:
                                         if str(_pk).replace("_", "-").lower() == _kn), key)
                         except Exception:
                             tag = key
-                        if tag in patch and bool(patch[tag]) != bool(val):
+                        if (tag in patch
+                                and not _recent_value_same(patch[tag], val)):
                             patch.pop(tag, None)
         except Exception:
             pass
