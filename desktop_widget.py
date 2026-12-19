@@ -2687,12 +2687,12 @@ class WidgetManager(QDialog):
             _mode = ("click" if (opts.get("click_expand")
                                  and not opts.get("hover_expand", True))
                      else "hover")
-        _sec = QLabel("小球怎么展开", page)
+        _sec = QLabel("收起后怎么展开", page)
         _sec.setStyleSheet(f"background:transparent;color:{c['text'].name()};"
                            "font-size:13px;font-weight:700;")
         v.addWidget(_sec)
         self.hover_radio = RadioButton("鼠标移上去自动展开", page)
-        self.click_radio = RadioButton("单击小球再展开", page)
+        self.click_radio = RadioButton("单击收起状态再展开", page)
         self._mode_group = QButtonGroup(page)
         self._mode_group.addButton(self.hover_radio)
         self._mode_group.addButton(self.click_radio)
@@ -2772,7 +2772,7 @@ class WidgetManager(QDialog):
         self.vertical_cb.setChecked(bool(opts.get("vertical")))
         self.vertical_cb.toggled.connect(
             lambda _=False: self._update_selected())
-        self.autohide_cb = CheckBox("鼠标移开自动收起成小球", page)
+        self.autohide_cb = CheckBox("鼠标移开自动收起（贴边时成条）", page)
         self.autohide_cb.setChecked(bool(opts.get("autohide", True)))
         self.autostart_cb = CheckBox("启动软件时自动显示挂件", page)
         self.autostart_cb.setChecked(bool(opts.get("auto_start", True)))
