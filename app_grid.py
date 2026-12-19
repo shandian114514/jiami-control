@@ -1760,10 +1760,29 @@ class App:
                         # 实际属性可能用 on-2，也可能用 on_2，按归一化名找真实键
                         try:
                             tag = next((_pk for _pk in patch
-                                        if str(_pk).replace("_", "-").lower() == _kn), key)
+                                        if str(_pk).replace("_", "-").lower() == _kn),
+                                       None)
+                            if tag is None:
+                                # 滑杆记录的是卡片真实属性名，worker 回传的是短标签；
+                                # 例如 target-position -> position、color-temperature -> color_temp。
+                                _worker_alias = {
+                                    "target-position": "position",
+                                    "target-temperature": "temp",
+                                    "target-temp": "temp",
+                                    "color-temperature": "color-temp",
+                                    "brightness-level": "brightness",
+                                    "fan-level": "fan",
+                                    "fan-speed": "fan-speed",
+                                    "electric-power": "watt",
+                                    "power-consumption": "energy",
+                                }.get(_kn)
+                                if _worker_alias:
+                                    tag = next((_pk for _pk in patch
+                                                if str(_pk).replace("_", "-").lower()
+                                                == _worker_alias), None)
                         except Exception:
-                            tag = key
-                        if (tag in patch
+                            tag = None
+                        if (tag is not None and tag in patch
                                 and not _recent_value_same(patch[tag], val)):
                             patch.pop(tag, None)
         except Exception:

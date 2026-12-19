@@ -1165,6 +1165,13 @@ def test_on_values_filters_all_recent_on_aliases():
     check(f.cache["air"].get("brightness") == 50
           and f.cache["air"].get("temp") == 25,
           "fresh non-write fields pass while stale numeric write is filtered")
+    # 滑杆记录真实键 target-position，worker 回传短标签 position，也必须拦截旧值。
+    f.cache["curtain"] = {"position": 67}
+    f._recent_writes = {"curtain": ("target-position", 67, time.time())}
+    vals = {"curtain": {"position": 42}}
+    AG.App._on_values(f, vals)
+    check(vals["curtain"] == {} and f.cache["curtain"]["position"] == 67,
+          "worker short position tag is matched to recent target-position write")
 
 
 def main():
