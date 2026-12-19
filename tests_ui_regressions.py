@@ -1128,6 +1128,35 @@ def test_widget_refresh_keeps_count_and_vertical_footer():
     g.close(); g.deleteLater(); app.processEvents()
 
 
+def test_on_values_filters_all_recent_on_aliases():
+    """刚下发 on-2=False 时，worker 同时回传的 on / on-2 旧 True 都要被过滤。"""
+    import time
+    import types
+    f = object.__new__(AG.App)
+    f.win = types.SimpleNamespace(page_devices=types.SimpleNamespace(cards=lambda: []))
+    f._update_env_chip = lambda: None
+    f._specs_seeded = True
+    f._devs = []
+    f.cache = {"air": {"on": False, "on-2": False}}
+    f._recent_writes = {"air": ("on-2", False, time.time())}
+    f.link_bus = types.SimpleNamespace(
+        sync=types.SimpleNamespace(emit=lambda *a: None))
+    f._link_hold = lambda did: None
+    f._occupied_did = lambda: None
+    f._apply_view = lambda vals: None
+    f._link_reconcile = lambda: None
+    f._push_dashboard = lambda vals: None
+    vals = {"air": {"on": True, "on-2": True, "brightness": 77}}
+    AG.App._on_values(f, vals)
+    check(vals.get("air") == {"brightness": 77},
+          "recent on-2 write filters both worker on and on-2 stale aliases")
+    check(f.cache["air"].get("brightness") == 77,
+          "filtering on aliases leaves other properties in the same refresh intact")
+    check(f.cache["air"].get("on") is False
+          and f.cache["air"].get("on-2") is False,
+          "filtered stale aliases do not overwrite the just-written off cache")
+
+
 def main():
     # 回归测试只能操作内存/临时配置，绝不能改用户的真实配置。这里加一道保险：
     # 内容有变化就恢复并让测试失败（防止某次漏恢复 patched load_cfg 又写回空配置）。
@@ -1155,7 +1184,8 @@ def main():
                test_widget_fan_command_handler,
                test_legacy_shiftq_hotkey_is_removed,
                test_widget_edge_bar_behavior,
-               test_widget_refresh_keeps_count_and_vertical_footer):
+               test_widget_refresh_keeps_count_and_vertical_footer,
+               test_on_values_filters_all_recent_on_aliases):
         fn()
     try:
         _cfg_after = A.CFG_PATH.read_bytes() if A.CFG_PATH.exists() else None

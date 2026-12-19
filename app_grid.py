@@ -1734,8 +1734,18 @@ class App:
                     if _kn == "on" or (_kn.startswith("on-")
                                        and _kn[3:].isdigit()):
                         # worker 的统一短标签是 "on"，设备真实键可能是 on-2。
-                        # 刚下发 on-2 后也要拦住云端旧 on 值，别让卡片回弹。
-                        tag = "on" if "on" in patch else key
+                        # 它还会把 on 与 on-2 两个别名一起回传；必须同时过滤，
+                        # 否则只删掉 on 时 on-2 的旧值又会写回缓存导致状态回弹。
+                        _allowed = {"on"} if _kn == "on" else {"on", _kn}
+                        _alias_keys = [
+                            _pk for _pk in patch
+                            if str(_pk).replace("_", "-").lower() in _allowed]
+                        for _ak in _alias_keys:
+                            try:
+                                if bool(patch.get(_ak)) != bool(val):
+                                    patch.pop(_ak, None)
+                            except Exception:
+                                continue
                     else:
                         # 实际属性可能用 on-2，也可能用 on_2，按归一化名找真实键
                         try:
@@ -1743,8 +1753,8 @@ class App:
                                         if str(_pk).replace("_", "-").lower() == _kn), key)
                         except Exception:
                             tag = key
-                    if tag in patch and bool(patch[tag]) != bool(val):
-                        patch.pop(tag, None)
+                        if tag in patch and bool(patch[tag]) != bool(val):
+                            patch.pop(tag, None)
         except Exception:
             pass
         # 1) 先算出「真正变化了 on」的设备（用旧缓存对比），只有它们能驱动联动组
