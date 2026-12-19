@@ -929,6 +929,7 @@ def test_widget_fan_command_handler():
     f = object.__new__(AG.App)
     f._devs = []
     f.cache = {"air1": {"on": True, "fan": 1, "fan-level": 1}}
+    f._recent_writes = {}
     calls, toasts = [], []
     f._widget_catalog = lambda: ([{
         "kind": "device", "key": "air1", "name": "小米巨省电空调",
@@ -948,6 +949,8 @@ def test_widget_fan_command_handler():
     check(f.cache["air1"].get("fan") == 2
           and f.cache["air1"].get("fan-level") == 2,
           "fan cache alias is updated to avoid bouncing back")
+    check(f._recent_writes.get("air1", (None, None))[:2] == ("fan-level", 2),
+          "dashed widget command arms recent-write protection against stale poll")
 
 
 def test_legacy_shiftq_hotkey_is_removed():

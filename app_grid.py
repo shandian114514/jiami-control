@@ -2909,6 +2909,12 @@ class App:
         except Exception:
             pass
         try:
+            # 挂件二级控制不走 _pending；失败回滚后同样要放开 recent 保护，
+            # 让下一轮真实回读立刻纠正卡片/挂件，而不是被错误的新值挡 20 秒。
+            self._recent_writes.pop(str(did), None)
+        except Exception:
+            pass
+        try:
             self._refresh_dashboard_wall()
         except Exception:
             pass
@@ -6357,6 +6363,11 @@ class App:
                       }.get(prop)
             if _alias:
                 _cache0[_alias] = value
+            try:
+                import time as _t
+                self._recent_writes[str(key)] = (real, value, _t.time())
+            except Exception:
+                pass
             self.service.toggle(str(key), name, real, value, label=label)
             self._toast("已提交：%s" % label)
             QTimer.singleShot(900, self._refresh_widget)
@@ -6397,6 +6408,11 @@ class App:
                 self._dashboard_fallback = {}
             self._dashboard_fallback[str(key)] = (_old_pos, value, "target_position")
             self.cache.setdefault(str(key), {})["target_position"] = value
+            try:
+                import time as _t
+                self._recent_writes[str(key)] = ("target_position", value, _t.time())
+            except Exception:
+                pass
             self.service.toggle(str(key), name, "target_position", value)
             self._toast("%s：已提交开合 %d%%" % (name, value))
             QTimer.singleShot(900, self._refresh_widget)
@@ -6436,6 +6452,11 @@ class App:
                 self._dashboard_fallback = {}
             self._dashboard_fallback[str(did)] = (_old_pos, target, "target_position")
             self.cache.setdefault(str(did), {})["target_position"] = target
+            try:
+                import time as _t
+                self._recent_writes[str(did)] = ("target_position", target, _t.time())
+            except Exception:
+                pass
             self.service.toggle(str(did), str(name), "target_position", target)
             self._toast("%s：已提交%s" % (name, "打开" if target else "关闭"))
             QTimer.singleShot(900, self._refresh_widget)
