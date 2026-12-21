@@ -5543,6 +5543,7 @@ class App:
             return
         try:
             items = self._widget_selected_items()
+            _prev_items = list(getattr(self.widget, "_items", []) or [])
             # 后台刷新偶发少返回一个选中项时，不要把挂件设备数短暂从 6 掉到 5：
             # 按配置里的选中顺序用上一轮条目补齐，避免条上数字/竖排高度抽搐。
             try:
@@ -5583,6 +5584,16 @@ class App:
                             default=("已开启" if it.get("on") else
                                      ("点击查看" if it.get("control") == "none" else "已关闭")))
             self.widget.set_items(items)
+            try:
+                if len(_prev_items) != len(items):
+                    _wi = A.load_cfg().get("widget_items") or {}
+                    _want_keys = {str(x) for x in (_wi.get("devices") or [])}
+                    _have_keys = {str(x.get("key") or "") for x in items}
+                    log.info("挂件设备数变化 %d→%d 配置选中=%d 缺失=%s",
+                             len(_prev_items), len(items), len(_want_keys),
+                             sorted(_want_keys - _have_keys)[:6])
+            except Exception:
+                pass
             self._refresh_device_card()
         except Exception:
             log.debug("挂件刷新失败", exc_info=True)

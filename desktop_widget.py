@@ -1660,9 +1660,10 @@ class DesktopWidget(QWidget):
         if self._popup_open():
             return
         if self._autohide and not self._cursor_inside():
-            self._expand_to(True)
+            # 鼠标移开是"像最开始一样收成小球"；5 秒空闲计时到点才收成边缘条。
+            self._expand_to(True, to_ball=True)
 
-    def _expand_to(self, collapse):
+    def _expand_to(self, collapse, to_ball=False):
         _was_bar = bool(getattr(self, "_edge_bar", False))
         self._edge_idle_timer.stop()
         self._cursor_watch_timer.stop()
@@ -1691,6 +1692,7 @@ class DesktopWidget(QWidget):
             scr = None
         if collapse:
             self._expanding = False
+            self._keep_ball_after_collapse = bool(to_ball)
             if self._anchor_pos is not None:
                 _tp = QPoint(self._anchor_pos)
                 if scr is not None:
@@ -1699,11 +1701,13 @@ class DesktopWidget(QWidget):
                                             scr.right() - target.width() + 1)),
                         max(scr.top(), min(_tp.y(),
                                            scr.bottom() - target.height() + 1)))
-            # 收起时如果锚点在边缘附近，直接以“条”为目标，不走小球中转。
+            # 收成小球（鼠标移开）时不要立刻吸回条；只在 5 秒空闲到点后成条。
+            # 其它收起（右键收起、空闲计时）仍可直接以“条”为目标。
             _side = (self._near_edge_side(rect=QRect(_tp, QSize(self.ORB,
                                                                  self.ORB)))
-                     if getattr(self, "_edge_snap_enabled", True) else None)
-            if _side:
+                     if (getattr(self, "_edge_snap_enabled", True)
+                         and not to_ball) else None)
+            if _side and not to_ball:
                 self._edge_bar = True
                 self._edge_side = _side
                 self._anchor_pos = QPoint(_tp)
@@ -1714,6 +1718,7 @@ class DesktopWidget(QWidget):
                 target_rect = QRect(_tp, target)
         else:
             self._expanding = True
+            self._keep_ball_after_collapse = False
             if scr is not None:
                 if _tp.x() + target.width() - 1 > scr.right():
                     _tp.setX(max(scr.left(),
@@ -1751,7 +1756,11 @@ class DesktopWidget(QWidget):
             self.moved.emit(self._anchor_pos.x(), self._anchor_pos.y())
         else:
             self.moved.emit(self.x(), self.y())
-        self._after_collapse_edge()
+        if getattr(self, "_keep_ball_after_collapse", False):
+            self._keep_ball_after_collapse = False
+            self._start_edge_idle()
+        else:
+            self._after_collapse_edge()
 
     def _finish_expand(self):
         self._expanding = False

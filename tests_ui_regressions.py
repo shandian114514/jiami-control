@@ -1014,13 +1014,21 @@ def test_widget_edge_bar_behavior():
     QTest.qWait(260)
     check(w._edge_bar and w._edge_side == "left",
           "idle ball automatically snaps back to an edge bar")
-    # 展开面板后鼠标移开：直接收成边缘条，不经过小球中转。
+    # 展开面板后鼠标移开：回到小球（就像最开始一样），5 秒空闲到点才成条。
+    w._autohide = True
+    w._cursor_inside = lambda: True
     w._edge_bar = False
     w._expand_to(False); QTest.qWait(260)
-    w._expand_to(True); QTest.qWait(300)
-    check(w._collapsed and w._edge_bar and w.width() == w.EDGE_BAR_THICK
+    from PySide6.QtCore import QEvent
+    w._cursor_inside = lambda: False
+    w.leaveEvent(QEvent(QEvent.Type.Leave)); QTest.qWait(600)
+    check(w._collapsed and not w._edge_bar and w.width() == w.ORB
+          and w.height() == w.ORB,
+          "mouse leave collapses expanded widget back to the ball, not the edge bar")
+    w._edge_idle_to_bar(); QTest.qWait(300)
+    check(w._edge_bar and w.width() == w.EDGE_BAR_THICK
           and w.height() == w.EDGE_BAR_LONG,
-          "leaving an expanded widget near edge collapses directly to the edge bar")
+          "after the 5 second idle timer the ball still becomes an edge bar")
     got_dir = []
     w.orientationChanged.connect(lambda v: got_dir.append(bool(v)))
     w._toggle_vertical()
