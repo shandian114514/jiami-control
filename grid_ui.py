@@ -2777,9 +2777,14 @@ class GridPage(QWidget):
             more.setVisible(vis)
 
     def set_room_mode(self, active):
+        want = not bool(active)
         for c in self.cards():
             try:
-                c.set_show_room(not active)
+                # 每 10 秒的 _apply_view 都会调用这里；旧逻辑让全部卡片
+                # 反复 set_show_room→_update_sub。没变化就跳过，新卡照常设置。
+                if getattr(c, "_show_room", None) == want:
+                    continue
+                c.set_show_room(want)
             except Exception:
                 pass
 

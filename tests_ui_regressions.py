@@ -1240,6 +1240,26 @@ def test_device_catalog_match_cache():
           "unknown device still falls back to OTHER with cache")
 
 
+def test_room_mode_skips_unchanged_cards():
+    import grid_ui as GU
+    import types
+    class _C:
+        def __init__(self): self._show_room = None; self.calls = 0
+        def set_show_room(self, on):
+            self._show_room = bool(on); self.calls += 1
+    cs = [_C(), _C()]
+    h = types.SimpleNamespace(cards=lambda: cs)
+    GU.GridPage.set_room_mode(h, False)
+    check([c.calls for c in cs] == [1, 1] and all(c._show_room for c in cs),
+          "first room-mode application updates every card")
+    GU.GridPage.set_room_mode(h, False)
+    check([c.calls for c in cs] == [1, 1],
+          "unchanged room mode skips the 10s _apply_view card update loop")
+    GU.GridPage.set_room_mode(h, True)
+    check([c.calls for c in cs] == [2, 2] and not any(c._show_room for c in cs),
+          "room-mode change still updates all cards")
+
+
 def main():
     from grid_ui import FlowLight
     import types
@@ -1303,7 +1323,8 @@ def main():
                test_on_values_filters_all_recent_on_aliases,
                test_dashboard_motion_toggle_stops_tick,
                test_worker_devices_fingerprint_dedup,
-               test_device_catalog_match_cache):
+               test_device_catalog_match_cache,
+               test_room_mode_skips_unchanged_cards):
         fn()
     try:
         _cfg_after = A.CFG_PATH.read_bytes() if A.CFG_PATH.exists() else None
