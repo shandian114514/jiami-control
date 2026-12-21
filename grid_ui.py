@@ -908,6 +908,8 @@ class CursorGlow(QWidget):
         self._breath_speed = 2.0
         self._breath_depth = 0.22
         self._tickn = 0
+        self._last_gp = None
+        self._last_frame_tl = None
         self._poll = QTimer(self)
         self._poll.setInterval(33)
         self._poll.timeout.connect(self._poll_cursor)
@@ -983,9 +985,18 @@ class CursorGlow(QWidget):
                 return
             from PySide6.QtGui import QCursor
             gp = QCursor.pos()
-            if not w.frameGeometry().contains(gp):
+            fg = w.frameGeometry()
+            if not fg.contains(gp):
                 if self.isVisible():
                     self.hide()
+                return
+            # 鼠标不动/窗口没动时不要 30fps 重复 mapFromGlobal/move/重绘；
+            # 只有位置真的变了才更新，静止光晕不花 CPU。
+            _tl = fg.topLeft()
+            _changed = (gp != self._last_gp or _tl != self._last_frame_tl)
+            self._last_gp = gp
+            self._last_frame_tl = _tl
+            if not _changed and self.isVisible() and not self._breath:
                 return
             # 所有页面统一显示光球；页面自身负责控件层级，切页由 attach/raise 处理
             lp = page.mapFromGlobal(gp)
@@ -1075,45 +1086,102 @@ class FlowLight(QWidget):
         self._on = False
         self._phase = 0.0
         self._timer = QTimer(self)
-        self._timer.setInterval(50)
+        # 20fps 全宽透明渐变在不少机器上会白耗 20% 单核 CPU。
+        # 8-10fps 足够表现慢速流光，速度用相位步长补回来。
+        self._timer.setInterval(120)
         self._timer.timeout.connect(self._tick)
+        self._tex = None
+        self._tex_key = None
         self.hide()
 
     def set_options(self, enabled=True, color="blue"):
         try:
             self._on = bool(enabled)
             self._color = color if color in self._COLS else "blue"
+            self._tex = None
+            self._tex_key = None
             if self._on:
-                self.show(); self.raise_(); self._timer.start()
+                self.show(); self.raise_(); self.pulse()
             else:
                 self._timer.stop(); self.hide()
         except Exception:
             self.hide()
 
-    def _tick(self):
-        self._phase = (self._phase + 0.006) % 1.0
+    def pulse(self):
+        """被切页/重新启用唤醒时扫一遍；扫完停表，静止时不再持续重绘。"""
+        if not getattr(self, "_on", False):
+            return
+        self._phase = 0.0
+        self._timer.start()
         self.update()
+
+    def _tick(self):
+        try:
+            w = self.window()
+            if (not self.isVisible() or not w.isVisible()
+                    or w.isMinimized() or not w.isActiveWindow()):
+                return
+        except Exception:
+            pass
+        _iw, _ih = self.width(), self.height()
+        _cw = max(1, min(_iw, max(240, int(_iw * 0.30))))
+        _old_x = int(-_cw + self._phase * (_iw + _cw))
+        _next = self._phase + 0.035
+        if _next >= 1.0:
+            self._phase = 0.0
+            self._timer.stop()
+            # 一次扫完就停表；让 Qt 重画空白透明带，避免最后一帧残留在屏幕上。
+            self.update()
+            return
+        self._phase = _next
+        _new_x = int(-_cw + self._phase * (_iw + _cw))
+        # 只刷新新旧流光带覆盖的区域，不再每次让整个全宽4px条都重绘。
+        from PySide6.QtCore import QRect
+        _dmg = QRect(_old_x, 0, _cw, _ih).united(
+            QRect(_new_x, 0, _cw, _ih)).intersected(self.rect())
+        if not _dmg.isEmpty():
+            self.update(_dmg)
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        if getattr(self, "_on", False) and not self._timer.isActive():
+            self._timer.start()
+
+    def hideEvent(self, e):
+        self._timer.stop()
+        super().hideEvent(e)
 
     def paintEvent(self, e):
         if not self._on:
             return
-        from PySide6.QtGui import QColor, QLinearGradient, QPainter
+        from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPixmap
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing, False)
         w, h = self.width(), self.height()
+        cw = max(1, min(w, max(240, int(w * 0.30))))
         rgb = self._COLS.get(self._color, self._COLS["blue"])
-        x = -w + self._phase * (w * 2.4)
-        g = QLinearGradient(QPointF(x, 0), QPointF(x + w, 0))
-        # 两端必须淡到 0，否则光条在容器右边界会留下一条硬切口
-        g.setColorAt(0.0, QColor(*rgb, 0))
-        g.setColorAt(0.06, QColor(*rgb, 55))
-        g.setColorAt(0.30, QColor(*rgb, 120))
-        g.setColorAt(0.48, QColor(*rgb, 235))
-        g.setColorAt(0.52, QColor(*rgb, 235))
-        g.setColorAt(0.70, QColor(*rgb, 120))
-        g.setColorAt(0.94, QColor(*rgb, 55))
-        g.setColorAt(1.0, QColor(*rgb, 0))
-        p.fillRect(self.rect(), g)
+        # 渐变纹理按窄流光带宽度/颜色缓存一次；每帧只平移绘制位图，
+        # 不再逐帧创建 8 段 QLinearGradient 做全宽插值（那是卡顿大头）。
+        key = (cw, self._color)
+        if self._tex is None or self._tex_key != key:
+            pm = QPixmap(max(1, cw), max(1, h))
+            pm.fill(Qt.GlobalColor.transparent)
+            q = QPainter(pm)
+            g = QLinearGradient(0, 0, max(1, cw), 0)
+            g.setColorAt(0.0, QColor(*rgb, 0))
+            g.setColorAt(0.06, QColor(*rgb, 55))
+            g.setColorAt(0.30, QColor(*rgb, 120))
+            g.setColorAt(0.48, QColor(*rgb, 235))
+            g.setColorAt(0.52, QColor(*rgb, 235))
+            g.setColorAt(0.70, QColor(*rgb, 120))
+            g.setColorAt(0.94, QColor(*rgb, 55))
+            g.setColorAt(1.0, QColor(*rgb, 0))
+            q.fillRect(pm.rect(), g)
+            q.end()
+            self._tex = pm
+            self._tex_key = key
+        x = -cw + self._phase * (w + cw)
+        p.drawPixmap(int(x), 0, self._tex)
         p.end()
 
 
@@ -1624,6 +1692,11 @@ class GridPage(QWidget):
 
     def showEvent(self, e):
         super().showEvent(e)
+        try:
+            if self._watch_w is not None and not self._watch_w.isActive():
+                self._watch_w.start()
+        except Exception:
+            pass
         from PySide6.QtCore import QTimer as _T
         _T.singleShot(320, self.restore_floats)
         _T.singleShot(40, self._intro_cards)
@@ -1637,6 +1710,15 @@ class GridPage(QWidget):
             _T.singleShot(120, self._force_flow)
         except Exception:
             pass
+
+    def hideEvent(self, e):
+        # 隐藏的页面不再需要 650ms 的宽度轮询；切回来时 showEvent 再启动。
+        try:
+            if self._watch_w is not None:
+                self._watch_w.stop()
+        except Exception:
+            pass
+        super().hideEvent(e)
 
     def play_intro(self):
         from PySide6.QtCore import QTimer as _T
@@ -3305,6 +3387,7 @@ class MainWindow(FluentWindow):
             if getattr(self, "_flow", None) is not None:
                 self._flow.setGeometry(0, 0, self.stackedWidget.width(), 4)
                 self._flow.raise_()
+                self._flow.pulse()
         except Exception:
             pass
         cb = getattr(self, "on_resize", None)
@@ -3441,6 +3524,7 @@ class MainWindow(FluentWindow):
             if getattr(self, "_flow", None) is not None:
                 self._flow.setGeometry(0, 0, self.stackedWidget.width(), 4)
                 self._flow.raise_()
+                self._flow.pulse()
         except Exception:
             pass
         # 旧页面静帧淡出：叠在内容区最上层但不吃鼠标事件。

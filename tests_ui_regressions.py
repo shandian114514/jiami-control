@@ -1178,6 +1178,38 @@ def test_on_values_filters_all_recent_on_aliases():
 
 
 def main():
+    from grid_ui import FlowLight
+    import types
+    from PySide6.QtTest import QTest as _QTFlow
+
+    class _ActiveWin:
+        def isVisible(self): return True
+        def isMinimized(self): return False
+        def isActiveWindow(self): return True
+
+    class _TestFlow(FlowLight):
+        def window(self): return _ActiveWin()
+
+    fl = _TestFlow(None)
+    fl.resize(500, 4)
+    fl._on = True
+    fl.show()
+    _QTFlow.qWait(20)
+    fl.pulse()
+    check(fl._timer.isActive() and fl._timer.interval() == 120,
+          "FlowLight pulses at 120ms after being enabled/switched")
+    fl._phase = 0.99
+    fl._tick()
+    check(not fl._timer.isActive() and fl._phase == 0.0,
+          "FlowLight stops its timer after one sweep instead of 20fps forever")
+    fl.pulse()
+    check(fl._timer.isActive(), "FlowLight can be re-armed by another page switch")
+    fl.hide()
+    _QTFlow.qWait(20)
+    check(not fl._timer.isActive(), "hiding FlowLight stops its timer")
+    fl.deleteLater()
+    app.processEvents()
+
     # 回归测试只能操作内存/临时配置，绝不能改用户的真实配置。这里加一道保险：
     # 内容有变化就恢复并让测试失败（防止某次漏恢复 patched load_cfg 又写回空配置）。
     try:

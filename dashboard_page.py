@@ -1567,7 +1567,21 @@ class DashboardPage(QWidget):
     def showEvent(self, e):
         super().showEvent(e)
         self._entered = True
+        try:
+            if getattr(self, "_timer", None) is not None:
+                self._timer.start()
+        except Exception:
+            pass
         QTimer.singleShot(80, self._play_entry)
+
+    def hideEvent(self, e):
+        # 隐藏的页不再每 1.6s 触发氛围动画检查；切回来由 showEvent 重新启动。
+        try:
+            if getattr(self, "_timer", None) is not None:
+                self._timer.stop()
+        except Exception:
+            pass
+        super().hideEvent(e)
 
     def _schedule_replay(self):
         if getattr(self, "_replay_timer", None) is None:

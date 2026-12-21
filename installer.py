@@ -48,7 +48,7 @@ except Exception as _import_err:
 
 APP_NAME = "嘉米智控"
 APP_ID = "JiaMiControl"
-APP_VER = "1.4.1"
+APP_VER = "1.4.2"
 PUBLISHER = "Lightning"
 EXE_NAME = "嘉米智控.exe"
 UNINST_EXE = "卸载嘉米智控.exe"
