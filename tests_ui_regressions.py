@@ -1260,6 +1260,33 @@ def test_room_mode_skips_unchanged_cards():
           "room-mode change still updates all cards")
 
 
+def test_startup_widget_waits_for_devices():
+    import types
+    f = object.__new__(AG.App)
+    f._ui_unlocked = lambda: True
+    f._devs = []
+    f._startup_widget_retry = 0
+    calls = []
+    f._ensure_widget = lambda show: calls.append("ensure")
+    f._restore_device_card = lambda: calls.append("card")
+    orig = AG.QTimer
+    class _T:
+        @staticmethod
+        def singleShot(ms, fn): calls.append(("schedule", ms))
+    AG.QTimer = _T
+    try:
+        AG.App._startup_widget(f)
+        check(calls == [("schedule", 1000)] and f._startup_widget_retry == 1,
+              "startup widget waits instead of opening manager before devices arrive")
+        f._devs = [{"did": "d1"}]
+        calls.clear()
+        AG.App._startup_widget(f)
+        check(calls == ["ensure", "card"] and f._startup_widget_retry == 0,
+              "startup widget displays normally once devices have arrived")
+    finally:
+        AG.QTimer = orig
+
+
 def main():
     from grid_ui import FlowLight
     import types
@@ -1324,7 +1351,8 @@ def main():
                test_dashboard_motion_toggle_stops_tick,
                test_worker_devices_fingerprint_dedup,
                test_device_catalog_match_cache,
-               test_room_mode_skips_unchanged_cards):
+               test_room_mode_skips_unchanged_cards,
+               test_startup_widget_waits_for_devices):
         fn()
     try:
         _cfg_after = A.CFG_PATH.read_bytes() if A.CFG_PATH.exists() else None

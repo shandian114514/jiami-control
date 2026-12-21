@@ -2059,6 +2059,8 @@ def main():
     _e = _AG2.App.__new__(_AG2.App)
     _ecalls = []
     _e._ensure_widget = lambda *a, **k: _ecalls.append(1)
+    _e._restore_device_card = lambda: None
+    _e._devs = [{"did": "d1"}]
     _e._ui_unlocked = lambda: False
     _e._startup_widget()
     check(not _ecalls, "startup widget skips while locked")

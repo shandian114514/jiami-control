@@ -5564,6 +5564,16 @@ class App:
         try:
             if not self._ui_unlocked():
                 return
+            # 启动 1.5s 后设备列表可能还没到（云端 39 台实测常要 2-3s）。
+            # 没设备时 _ensure_widget 会误判"没选设备"并自动弹管理窗；
+            # 先等设备列表，最多约 15 秒，到了再正常显示挂件。
+            if not getattr(self, "_devs", None):
+                _tries = int(getattr(self, "_startup_widget_retry", 0))
+                if _tries < 15:
+                    self._startup_widget_retry = _tries + 1
+                    QTimer.singleShot(1000, self._startup_widget)
+                    return
+            self._startup_widget_retry = 0
             self._ensure_widget(True)
             self._restore_device_card()
         except Exception:
