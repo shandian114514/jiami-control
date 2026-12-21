@@ -1410,15 +1410,23 @@ class App:
             onmap = {str(d.get("did")): A.is_online(d) for d in self._devs}
             for name, dids, card in self._room_cards:
                 if dids is None:
-                    card.set_counts(len(self._devs),
-                                    sum(1 for v in onmap.values() if v))
+                    _cnt = (len(self._devs),
+                            sum(1 for v in onmap.values() if v))
+                    if getattr(card, "_last_room_counts", None) == _cnt:
+                        continue
+                    card._last_room_counts = _cnt
+                    card.set_counts(*_cnt)
                     continue
                 # 房间成员可能变化：按当前设备的 room 重新算，不信旧 did 列表
                 cur = [str(d.get("did")) for d in self._devs
                        if str(d.get("room") or d.get("_room") or "") == str(name)]
                 use = cur or list(dids or [])
-                card.set_counts(len(use),
-                                sum(1 for x in use if onmap.get(str(x))))
+                _cnt = (len(use),
+                        sum(1 for x in use if onmap.get(str(x))))
+                if getattr(card, "_last_room_counts", None) == _cnt:
+                    continue
+                card._last_room_counts = _cnt
+                card.set_counts(*_cnt)
         except Exception:
             log.debug("房间卡计数刷新失败", exc_info=True)
 

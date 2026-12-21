@@ -1309,6 +1309,25 @@ def test_widget_cursor_fallback_collapse():
     w.close(); w.deleteLater(); app.processEvents()
 
 
+def test_room_counts_skip_unchanged():
+    import types
+    class _RC:
+        def __init__(self): self.calls = []
+        def set_counts(self, n, on): self.calls.append((n, on))
+    c = _RC()
+    f = kinds = types.SimpleNamespace()
+    f._update_rooms_hint = lambda: None
+    f._room_cards = [("卧室", ["d1"], c)]
+    f._devs = [{"did": "d1", "room": "卧室", "isOnline": True}]
+    AG.App._update_room_counts(f)
+    check(c.calls == [(1, 1)], "first room count update sets card counts")
+    AG.App._update_room_counts(f)
+    check(c.calls == [(1, 1)], "unchanged room counts skip repeated set_counts/_fit")
+    f._devs[0]["isOnline"] = False
+    AG.App._update_room_counts(f)
+    check(c.calls == [(1, 1), (1, 0)], "online change still updates room counts")
+
+
 def main():
     from grid_ui import FlowLight
     import types
@@ -1375,7 +1394,8 @@ def main():
                test_device_catalog_match_cache,
                test_room_mode_skips_unchanged_cards,
                test_startup_widget_waits_for_devices,
-               test_widget_cursor_fallback_collapse):
+               test_widget_cursor_fallback_collapse,
+               test_room_counts_skip_unchanged):
         fn()
     try:
         _cfg_after = A.CFG_PATH.read_bytes() if A.CFG_PATH.exists() else None
