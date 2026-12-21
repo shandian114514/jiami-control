@@ -1185,6 +1185,29 @@ def test_on_values_filters_all_recent_on_aliases():
           "worker short position tag is matched to recent target-position write")
 
 
+def test_dashboard_motion_toggle_stops_tick():
+    import types
+    import dashboard_page as DP
+    class _Card:
+        def __init__(self): self.calls = 0
+        def tick(self, phase): self.calls += 1
+        def isVisible(self): return True
+    h = types.SimpleNamespace()
+    h._motion = False
+    h._backdrop_dirty = False
+    h.isVisible = lambda: True
+    h.window = lambda: types.SimpleNamespace(isActiveWindow=lambda: True)
+    h.temp = _Card(); h.hum = _Card(); h.energy = _Card(); h.activity = _Card()
+    DP.DashboardPage._tick(h)
+    check(not any(c.calls for c in (h.temp, h.hum, h.energy, h.activity)),
+          "motion-off dashboard tick stops repainting four cards")
+    h._motion = True
+    h._phase = 0.0; h._t0 = time.time()
+    DP.DashboardPage._tick(h)
+    check(all(c.calls == 1 for c in (h.temp, h.hum, h.energy, h.activity)),
+          "motion-on dashboard tick still updates visible cards")
+
+
 def main():
     from grid_ui import FlowLight
     import types
@@ -1245,7 +1268,8 @@ def main():
                test_legacy_shiftq_hotkey_is_removed,
                test_widget_edge_bar_behavior,
                test_widget_refresh_keeps_count_and_vertical_footer,
-               test_on_values_filters_all_recent_on_aliases):
+               test_on_values_filters_all_recent_on_aliases,
+               test_dashboard_motion_toggle_stops_tick):
         fn()
     try:
         _cfg_after = A.CFG_PATH.read_bytes() if A.CFG_PATH.exists() else None

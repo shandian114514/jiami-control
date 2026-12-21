@@ -1591,6 +1591,7 @@ class DashboardPage(QWidget):
         self._replay_timer.start(300)
 
     def set_motion(self, on):
+        self._motion = bool(on)
         try:
             for c in getattr(self, "_cards", []):
                 if hasattr(c, "set_animated"):
@@ -1949,6 +1950,11 @@ class DashboardPage(QWidget):
 
     def _tick(self):
         if not self.isVisible():
+            return
+        if not getattr(self, "_motion", True):
+            if getattr(self, "_backdrop_dirty", False):
+                self._backdrop_dirty = False
+                self._bd_timer.start()
             return
         # 窗口不在前台时暂停氛围动画，避免后台白耗 CPU
         try:
