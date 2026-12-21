@@ -1287,6 +1287,28 @@ def test_startup_widget_waits_for_devices():
         AG.QTimer = orig
 
 
+def test_widget_cursor_fallback_collapse():
+    from PySide6.QtTest import QTest
+    inside = [True]
+    w = DW.DesktopWidget([{"kind": "device", "key": "d", "name": "灯",
+                           "on": True, "online": True, "control": "power",
+                           "props": {}, "caps": {"has_power": True}}])
+    w._autohide = True
+    w._hover_expand = True
+    w._cursor_inside = lambda: inside[0]
+    av = w.screen().availableGeometry()
+    w.move(av.left() + 100, av.top() + 100)
+    w.show(); QTest.qWait(150)
+    w._expand_to(False); QTest.qWait(300)
+    check(not w._collapsed and w._cursor_watch_timer.isActive(),
+          "expanded widget arms cursor-outside fallback watcher")
+    # 模拟 Windows 没送 leaveEvent：只把光标状态改成窗口外。
+    inside[0] = False
+    QTest.qWait(500)
+    check(w._collapsed, "cursor-outside fallback collapses without a leaveEvent")
+    w.close(); w.deleteLater(); app.processEvents()
+
+
 def main():
     from grid_ui import FlowLight
     import types
@@ -1352,7 +1374,8 @@ def main():
                test_worker_devices_fingerprint_dedup,
                test_device_catalog_match_cache,
                test_room_mode_skips_unchanged_cards,
-               test_startup_widget_waits_for_devices):
+               test_startup_widget_waits_for_devices,
+               test_widget_cursor_fallback_collapse):
         fn()
     try:
         _cfg_after = A.CFG_PATH.read_bytes() if A.CFG_PATH.exists() else None

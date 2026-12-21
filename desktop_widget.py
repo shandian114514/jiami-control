@@ -998,6 +998,11 @@ class DesktopWidget(QWidget):
         self._edge_idle_timer.setSingleShot(True)
         self._edge_idle_timer.setInterval(self._edge_idle_ms)
         self._edge_idle_timer.timeout.connect(self._edge_idle_to_bar)
+        # Windows 下个别时机 leaveEvent 可能没送到；展开时用低频兜底检查
+        # 光标是否已在窗口外，避免"移开鼠标还挂着不收"。
+        self._cursor_watch_timer = QTimer(self)
+        self._cursor_watch_timer.setInterval(200)
+        self._cursor_watch_timer.timeout.connect(self._check_cursor_outside)
         self._accent_key = "blue"
         self._glow = True
         self._density = "standard"
@@ -1367,6 +1372,15 @@ class DesktopWidget(QWidget):
         if (getattr(self, "_edge_snap_enabled", True)
                 and self.isVisible() and not self._edge_bar):
             self._edge_idle_timer.start(self._edge_idle_ms)
+        if not self._collapsed and self._autohide:
+            self._cursor_watch_timer.start()
+
+    def _check_cursor_outside(self):
+        if self._collapsed or not self._autohide or self._popup_open():
+            return
+        if not self._cursor_inside():
+            self._cursor_watch_timer.stop()
+            self._collapse_timer.start()
 
     def _edge_idle_to_bar(self):
         if (not getattr(self, "_edge_snap_enabled", True)
@@ -1587,6 +1601,7 @@ class DesktopWidget(QWidget):
             self._topmost_timer.stop()
             self._move_save_timer.stop()
             self._edge_idle_timer.stop()
+            self._cursor_watch_timer.stop()
             self._system_moving = False
             self._hover_entered = False
         except Exception:
@@ -1650,6 +1665,7 @@ class DesktopWidget(QWidget):
     def _expand_to(self, collapse):
         _was_bar = bool(getattr(self, "_edge_bar", False))
         self._edge_idle_timer.stop()
+        self._cursor_watch_timer.stop()
         self._edge_bar = False
         self._edge_side = None
         self._edge_hover = False
