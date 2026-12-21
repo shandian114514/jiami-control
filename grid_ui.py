@@ -3492,7 +3492,12 @@ class MainWindow(FluentWindow):
         self._kill_switch_overlay()
         _shot = None
         try:
-            if self.isVisible() and self.stackedWidget.width() > 160:
+            # 总览/设备/房间/智能页全页 grab() 实测 46-70ms（轻页只有 10ms），
+            # 每次切页都同步渲染会明显顿一下；这些重页直接切，跳过截图过渡。
+            _skip_grab = (old is getattr(self, "page_dashboard", None)
+                          or isinstance(old, GridPage))
+            if (not _skip_grab and self.isVisible()
+                    and self.stackedWidget.width() > 160):
                 _shot = old.grab()
         except Exception:
             _shot = None

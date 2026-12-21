@@ -277,6 +277,14 @@ def test_page_crossfade():
     app.processEvents()
     w.switchTo(w.page_devices)
     app.processEvents()
+    check(getattr(w, "_switch_overlay", None) is None,
+          "leaving the heavy dashboard skips its expensive old-page grab")
+    w.switchTo(w.page_types)
+    app.processEvents()
+    check(getattr(w, "_switch_overlay", None) is None,
+          "leaving a heavy grid page skips its expensive old-page grab")
+    w.switchTo(w.page_tools)
+    app.processEvents()
     check(getattr(w, "_switch_overlay", None) is not None,
           "page switch creates old-page fade overlay")
     for _ in range(40):
