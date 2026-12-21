@@ -7,6 +7,7 @@
 其余不变：网络全在 QThreadPool；结果经 Signal 回主线程；串行锁；is_refreshing 防堆积。
 """
 import logging
+import json
 import threading
 import time
 
@@ -132,6 +133,7 @@ class DataService(QObject):
         self.SPEC_CACHE = self._load_spec_cache()   # model -> {唯一键:[siid,piid]}
         self._RAW = {}                             # did -> 原始 spec {key:[siid,piid]}
         self.DEVS = {}
+        self._devices_fp = None
         self._prop_fail = {}
         self._jobs = {}
         self._jid = 0
@@ -406,6 +408,23 @@ class DataService(QObject):
         self._emit(self.busyChanged, True)
         self._submit(self._fetch, self._on_fetched, self._on_failed)
 
+    def _device_list_changed(self, devs):
+        """只在设备列表/在线状态等真的变化时返回 True。
+
+        devicesReady 的重处理链在 App 主线程很重：排序、重载联动组、
+        apply_view、总览、卡片交互……而多数 10 秒轮询的设备列表完全没变。
+        """
+        try:
+            # 云端每次返回的设备顺序不固定；按 did 排序后再比，顺序变化不算变化。
+            fp = json.dumps(sorted(devs, key=lambda d: str(d.get("did"))),
+                            sort_keys=True, ensure_ascii=False, default=str)
+        except Exception:
+            fp = repr(devs)
+        if fp == self._devices_fp:
+            return False
+        self._devices_fp = fp
+        return True
+
     def _fetch(self):
         import time as _t
         _t0 = _t.time()
@@ -428,7 +447,8 @@ class DataService(QObject):
                 _v = (_v == 1)
             _d["isOnline"] = bool(_v)
         log.debug("阶段 设备列表 %dms（%d 台）", int((_t.time()-_ta)*1000), len(devs))
-        self._emit(self.devicesReady, devs)
+        if self._device_list_changed(devs):
+            self._emit(self.devicesReady, devs)
         self._dev_list_snapshot = devs
 
         keys, batch = [], []

@@ -1406,7 +1406,7 @@ class DashboardPage(QWidget):
         self._layout_timer.setInterval(220)
         self._layout_timer.timeout.connect(self._layout_cards)
         self._timer = QTimer(self)
-        self._timer.setInterval(1600)  # 静态深色底不再高频重绘，避免闪烁
+        self._timer.setInterval(3200)  # 氛围低频更新；1.6s 时主线程 idle 采样仍偏高
         self._timer.timeout.connect(self._tick)
         self._timer.start()
 
@@ -1592,6 +1592,14 @@ class DashboardPage(QWidget):
 
     def set_motion(self, on):
         self._motion = bool(on)
+        try:
+            if on:
+                if self.isVisible():
+                    self._timer.start()
+            else:
+                self._timer.stop()
+        except Exception:
+            pass
         try:
             for c in getattr(self, "_cards", []):
                 if hasattr(c, "set_animated"):

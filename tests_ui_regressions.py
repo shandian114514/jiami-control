@@ -1208,6 +1208,26 @@ def test_dashboard_motion_toggle_stops_tick():
           "motion-on dashboard tick still updates visible cards")
 
 
+def test_worker_devices_fingerprint_dedup():
+    from worker import DataService
+    import types
+    ds = DataService(types.SimpleNamespace(), types.SimpleNamespace())
+    ds._devices_fp = None
+    a = [{"did": "a", "name": "灯", "isOnline": True},
+         {"did": "b", "name": "空调", "isOnline": True}]
+    check(ds._device_list_changed(a), "first device list emits devicesReady")
+    check(not ds._device_list_changed([
+        {"isOnline": True, "name": "空调", "did": "b"},
+        {"isOnline": True, "name": "灯", "did": "a"}]),
+          "unchanged device list across 10s poll skips heavy main-thread refresh")
+    check(ds._device_list_changed([
+        {"did": "a", "name": "灯", "isOnline": False},
+        {"did": "b", "name": "空调", "isOnline": True}]),
+          "online-state change still emits device list")
+    ds._devices_fp = None
+    check(ds._device_list_changed(a), "reset fingerprint re-emits after re-login")
+
+
 def main():
     from grid_ui import FlowLight
     import types
@@ -1269,7 +1289,8 @@ def main():
                test_widget_edge_bar_behavior,
                test_widget_refresh_keeps_count_and_vertical_footer,
                test_on_values_filters_all_recent_on_aliases,
-               test_dashboard_motion_toggle_stops_tick):
+               test_dashboard_motion_toggle_stops_tick,
+               test_worker_devices_fingerprint_dedup):
         fn()
     try:
         _cfg_after = A.CFG_PATH.read_bytes() if A.CFG_PATH.exists() else None

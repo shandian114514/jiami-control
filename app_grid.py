@@ -7379,6 +7379,7 @@ class App:
             self.service.ctrl = self.ctrl
             self.service.PROPS.clear()
             self.service.DEVS.clear()
+            self.service._devices_fp = None
             self._devs = []
             self._known_dids = set()
             self._specs_seeded = False
