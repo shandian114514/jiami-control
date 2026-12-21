@@ -1328,6 +1328,31 @@ def test_room_counts_skip_unchanged():
     check(c.calls == [(1, 1), (1, 0)], "online change still updates room counts")
 
 
+def test_view_devs_cache_and_filter_invalidation():
+    f = object.__new__(AG.App)
+    f._devs = [
+        {"did": "a", "name": "灯", "model": "yeelight.light",
+         "spec_type": "light", "isOnline": True},
+        {"did": "b", "name": "空调", "model": "xiaomi.aircondition",
+         "spec_type": "ac", "isOnline": False},
+    ]
+    f.link_groups = []
+    f._bucket_filter = None
+    f._kind_dids = None
+    f._room_filter = None
+    f._room_chip = ""
+    f._online_only = False
+    f._room_map = {}
+    v1 = AG.App._view_devs(f)
+    v2 = AG.App._view_devs(f)
+    check(len(v1) == 2 and v1 == v2 and v1 is not v2,
+          "cached view returns a copied list without recomputing")
+    f._online_only = True
+    v3 = AG.App._view_devs(f)
+    check(len(v3) == 1 and v3[0]["did"] == "a",
+          "online-only filter change invalidates the view cache immediately")
+
+
 def main():
     from grid_ui import FlowLight
     import types
@@ -1395,7 +1420,8 @@ def main():
                test_room_mode_skips_unchanged_cards,
                test_startup_widget_waits_for_devices,
                test_widget_cursor_fallback_collapse,
-               test_room_counts_skip_unchanged):
+               test_room_counts_skip_unchanged,
+               test_view_devs_cache_and_filter_invalidation):
         fn()
     try:
         _cfg_after = A.CFG_PATH.read_bytes() if A.CFG_PATH.exists() else None

@@ -1228,6 +1228,21 @@ class App:
         return out
 
     def _view_devs(self):
+        try:
+            _key = (
+                id(self._devs), self._bucket_filter,
+                tuple(sorted(self._kind_dids)) if self._kind_dids else None,
+                tuple(self._room_filter) if self._room_filter else None,
+                self._room_chip, bool(self._online_only),
+                tuple(tuple(str(x) for x in g) for g in (self.link_groups or [])),
+                tuple(sorted((str(k), str(v))
+                             for k, v in (getattr(self, "_room_map", None)
+                                          or {}).items())),
+            )
+            if getattr(self, "_view_cache_key", None) == _key:
+                return list(self._view_cache or [])
+        except Exception:
+            _key = None
         devs = self._devs
         bucket = getattr(self, "_bucket_filter", None)
         if bucket:
@@ -1268,6 +1283,11 @@ class App:
                   or str(d.get("room") or d.get("_room") or ""))
             d["room"] = _r
             d["_room"] = _r
+        try:
+            self._view_cache_key = _key
+            self._view_cache = list(devs)
+        except Exception:
+            pass
         return devs
 
     def _refresh_hint(self, view):
