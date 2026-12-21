@@ -1228,6 +1228,18 @@ def test_worker_devices_fingerprint_dedup():
     check(ds._device_list_changed(a), "reset fingerprint re-emits after re-login")
 
 
+def test_device_catalog_match_cache():
+    import device_catalog as DC
+    DC._MATCH_CACHE.clear()
+    first = DC.match("cuco.plug.v3", "")
+    check(first in DC._MATCH_CACHE.values(),
+          "device catalog classification result is cached")
+    check(DC.match("cuco.plug.v3", "") == first,
+          "cached classification keeps the same category result")
+    check(DC.match("totally-unknown-model", "") == DC.OTHER,
+          "unknown device still falls back to OTHER with cache")
+
+
 def main():
     from grid_ui import FlowLight
     import types
@@ -1290,7 +1302,8 @@ def main():
                test_widget_refresh_keeps_count_and_vertical_footer,
                test_on_values_filters_all_recent_on_aliases,
                test_dashboard_motion_toggle_stops_tick,
-               test_worker_devices_fingerprint_dedup):
+               test_worker_devices_fingerprint_dedup,
+               test_device_catalog_match_cache):
         fn()
     try:
         _cfg_after = A.CFG_PATH.read_bytes() if A.CFG_PATH.exists() else None

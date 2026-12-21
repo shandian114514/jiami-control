@@ -201,19 +201,45 @@ def normalize(text) -> str:
         return ""
 
 
+_MATCH_CACHE = {}
+
+
 def match(*texts):
-    """返回 (分类中文, 桶, 图标)。任何异常/认不出 → 其他"""
+    """返回 (分类中文, 桶, 图标)。任何异常/认不出 → 其他。
+
+    分类只由 model/spec_type 决定，每次 10 秒刷新都会被反复调用
+    （parse/apply_view/类型页/仪表盘/挂件目录），因此缓存重复匹配结果。
+    """
+    key = None
+    try:
+        key = tuple(str(t or "") for t in texts)
+        hit = _MATCH_CACHE.get(key)
+        if hit is not None:
+            return hit
+    except Exception:
+        key = None
+    res = OTHER
     try:
         blob = " " + " ".join(normalize(t) for t in texts if t) + " "
         for keywords, category, bucket in CATEGORIES:
             for kw in keywords:
                 if kw in blob:
-                    return category, bucket, ICON_OVERRIDE.get(
-                        category, BUCKETS[bucket][1])
-        return OTHER
+                    res = (category, bucket, ICON_OVERRIDE.get(
+                        category, BUCKETS[bucket][1]))
+                    break
+            if res is not OTHER:
+                break
     except Exception:
         log.debug("分类匹配失败", exc_info=True)
-        return OTHER
+        res = OTHER
+    if key is not None:
+        try:
+            if len(_MATCH_CACHE) > 512:
+                _MATCH_CACHE.clear()
+            _MATCH_CACHE[key] = res
+        except Exception:
+            pass
+    return res
 
 
 def bucket_label(bucket) -> str:
