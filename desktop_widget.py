@@ -1678,6 +1678,12 @@ class DesktopWidget(QWidget):
             # 避免"这次打开只有3个、下次4个"的尾页差异。
             self._page = 0
             self._page_offset = 0.0
+            try:
+                log.info("挂件展开 items=%d page=%d PAGE=%d tiles=%d",
+                         len(self._items), self._page, self.PAGE,
+                         len(self._page_items()))
+            except Exception:
+                pass
         pn = self._slot_count()
         target = QSize(self.ORB, self.ORB) if collapse else QSize(
             12 + pn * self.TILE_W + (pn - 1) * 8, self.BAR_H)
