@@ -1361,6 +1361,22 @@ def test_view_devs_cache_and_filter_invalidation():
           "online-only filter change invalidates the view cache immediately")
 
 
+def test_expand_starts_from_first_page():
+    from PySide6.QtTest import QTest
+    its = [{"kind": "device", "key": "p%d" % i, "name": "设备%d" % i,
+            "on": False, "online": True, "control": "power",
+            "props": {}, "caps": {"has_power": True}, "ranges": {}, "choices": {}}
+           for i in range(6)]
+    w = DW.DesktopWidget(its)
+    w._autohide = False
+    w.show(); QTest.qWait(100)
+    w._page = 1
+    w._expand_to(False); QTest.qWait(260)
+    check(w._page == 0 and len(w.tile_rects()) == 5,
+          "every fresh expansion resets to page 1 instead of keeping stale page")
+    w.close(); w.deleteLater(); app.processEvents()
+
+
 def main():
     from grid_ui import FlowLight
     import types
@@ -1429,7 +1445,8 @@ def main():
                test_startup_widget_waits_for_devices,
                test_widget_cursor_fallback_collapse,
                test_room_counts_skip_unchanged,
-               test_view_devs_cache_and_filter_invalidation):
+               test_view_devs_cache_and_filter_invalidation,
+               test_expand_starts_from_first_page):
         fn()
     try:
         _cfg_after = A.CFG_PATH.read_bytes() if A.CFG_PATH.exists() else None

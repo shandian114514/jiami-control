@@ -1673,6 +1673,11 @@ class DesktopWidget(QWidget):
         if not collapse and self._collapsed and not _was_bar:
             self._anchor_pos = self.pos()
         self._collapsed = collapse
+        if not collapse:
+            # 上次浏览留下的页码不要带到下一次展开：每次从小球/条展开都从第1页开始，
+            # 避免"这次打开只有3个、下次4个"的尾页差异。
+            self._page = 0
+            self._page_offset = 0.0
         pn = self._slot_count()
         target = QSize(self.ORB, self.ORB) if collapse else QSize(
             12 + pn * self.TILE_W + (pn - 1) * 8, self.BAR_H)
