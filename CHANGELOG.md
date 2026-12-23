@@ -1,5 +1,13 @@
 # 更新记录
 
+## 1.1.12（2026-12-23）
+
+### 修复
+
+- **根因**：展开动画 220ms 还在播放时点击面板，`mousePressEvent` 无条件 `_anim.stop()` 却不处理 `_expanding` 和最终尺寸。窗口会停在约 755×79（只有3个 tile 宽、被截断），且 `_expanding=True` 残留，`leaveEvent` / `_maybe_collapse` 都直接 return，所以鼠标移开永远不收。
+- 现在 `mousePressEvent` 停展开动画前记录 `endValue()`，停止后立刻 `setGeometry(endValue)` 跳到完整 884×84 并调用 `_finish_expand()` 清 `_expanding`；后续鼠标移开→小球、5秒空闲→边缘条恢复正常。
+- 回归新增：展开动画中途点击→窗口跳到完整5-tile宽、`_expanding=False`、鼠标移开仍能收起成54px小球。
+
 ## 1.1.11（2026-12-22）
 
 ### 诊断

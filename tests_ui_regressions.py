@@ -1377,6 +1377,36 @@ def test_expand_starts_from_first_page():
     w.close(); w.deleteLater(); app.processEvents()
 
 
+def test_click_during_expand_animation_settles_full_size_then_collapses():
+    """展开动画中途点设备：不能停在3个tile的半截 + _expanding残留让鼠标移开永不收。"""
+    from PySide6.QtTest import QTest
+    from PySide6.QtGui import QMouseEvent
+    from PySide6.QtCore import QEvent, QPointF, Qt
+    its = [{"kind": "device", "key": "t%d" % i, "name": "设备%d" % i,
+            "on": False, "online": True, "control": "power",
+            "props": {}, "caps": {"has_power": True}, "ranges": {}, "choices": {}}
+           for i in range(6)]
+    w = DW.DesktopWidget(its)
+    w._autohide = True
+    w._cursor_inside = lambda: True
+    w.show(); QTest.qWait(100)
+    w._expand_to(False); QTest.qWait(70)
+    check(w._expanding and w.width() < 884,
+          "expansion animation is mid-flight before the click")
+    ev = QMouseEvent(QEvent.Type.MouseButtonPress, QPointF(50, 20),
+                     Qt.MouseButton.LeftButton, Qt.MouseButton.LeftButton,
+                     Qt.KeyboardModifier.NoModifier)
+    w.mousePressEvent(ev)
+    check(not w._expanding and w.width() == 884,
+          "click during expand settles animation to full 5-tile width (not 3 truncated)")
+    w._press_pos = None; w._drag_from = None
+    w._cursor_inside = lambda: False
+    w.leaveEvent(QEvent(QEvent.Type.Leave)); QTest.qWait(650)
+    check(w._collapsed and not w._edge_bar and w.width() == w.ORB,
+          "after mid-expand click, mouse leave still collapses the full panel to ball")
+    w.close(); w.deleteLater(); app.processEvents()
+
+
 def main():
     from grid_ui import FlowLight
     import types
@@ -1446,7 +1476,8 @@ def main():
                test_widget_cursor_fallback_collapse,
                test_room_counts_skip_unchanged,
                test_view_devs_cache_and_filter_invalidation,
-               test_expand_starts_from_first_page):
+               test_expand_starts_from_first_page,
+               test_click_during_expand_animation_settles_full_size_then_collapses):
         fn()
     try:
         _cfg_after = A.CFG_PATH.read_bytes() if A.CFG_PATH.exists() else None

@@ -1850,11 +1850,30 @@ class DesktopWidget(QWidget):
         # 正在做吸附/变球动画时用户按住拖动：先停掉动画，别让旧目标把窗口拽回去。
         _anim = getattr(self, "_anim", None)
         if _anim is not None:
+            _was_expanding = bool(getattr(self, "_expanding", False))
+            _expand_end = None
+            if _was_expanding:
+                try:
+                    _expand_end = _anim.endValue()
+                except Exception:
+                    _expand_end = None
             try:
                 _anim.stop()
             except Exception:
                 pass
             self._anim = None
+            if _was_expanding:
+                # 关键：展开动画中途点击不能只 stop 就留在半截（实测会停在约3个tile宽），
+                # 而且 _expanding 残留会让 leaveEvent/_maybe_collapse 全部 return，永远不收。
+                try:
+                    if _expand_end is not None:
+                        self.setGeometry(_expand_end)
+                except Exception:
+                    pass
+                try:
+                    self._finish_expand()
+                except Exception:
+                    self._expanding = False
         self._edge_idle_timer.stop()
         if e.button() != Qt.MouseButton.LeftButton:
             self._press_pos = None
