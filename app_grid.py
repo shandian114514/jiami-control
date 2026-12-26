@@ -1230,7 +1230,8 @@ class App:
     def _view_devs(self):
         try:
             _key = (
-                id(self._devs), self._bucket_filter,
+                tuple(repr(d) for d in (self._devs or [])),
+                self._bucket_filter,
                 tuple(sorted(self._kind_dids)) if self._kind_dids else None,
                 tuple(self._room_filter) if self._room_filter else None,
                 self._room_chip, bool(self._online_only),

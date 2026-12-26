@@ -1359,6 +1359,11 @@ def test_view_devs_cache_and_filter_invalidation():
     v3 = AG.App._view_devs(f)
     check(len(v3) == 1 and v3[0]["did"] == "a",
           "online-only filter change invalidates the view cache immediately")
+    f._devs[0]["isOnline"] = False
+    f._devs[1]["isOnline"] = True
+    v4 = AG.App._view_devs(f)
+    check(len(v4) == 1 and v4[0]["did"] == "b",
+          "in-place device online update invalidates view cache (not stale by id)")
 
 
 def test_expand_starts_from_first_page():
