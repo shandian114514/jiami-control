@@ -1479,6 +1479,28 @@ def test_dashboard_stat_cards_skip_same_value_repaint():
     a.deleteLater(); s.deleteLater(); app.processEvents()
 
 
+def test_dashboard_humidity_energy_skip_same_value_repaint():
+    import dashboard_page as DP
+    h = DP.HumidityCard()
+    h.set_value(55, [{"name": "a", "hum": 55}])
+    calls = []
+    h.update = lambda: calls.append(1)
+    h.set_value(55, [{"name": "a", "hum": 55}])
+    check(not calls, "unchanged HumidityCard value/sensors do not repaint")
+    h.set_value(56, [{"name": "a", "hum": 55}])
+    check(bool(calls), "changed HumidityCard value repaints")
+    e = DP.EnergyCard()
+    top = [{"name": "灯", "watt": 12}]
+    e.set_value(watt=12, energy=1.5, top=top)
+    calls2 = []
+    e.update = lambda: calls2.append(1)
+    e.set_value(watt=12, energy=1.5, top=[{"name": "灯", "watt": 12}])
+    check(not calls2, "unchanged EnergyCard water/energy/top do not repaint")
+    e.set_value(watt=12, energy=1.5, top=[{"name": "灯", "watt": 13}])
+    check(bool(calls2), "changed EnergyCard top repaints")
+    h.deleteLater(); e.deleteLater(); app.processEvents()
+
+
 def main():
     from grid_ui import FlowLight
     import types
@@ -1553,7 +1575,8 @@ def main():
                test_type_page_reuses_cards_when_counts_unchanged,
                test_tools_status_skips_same_signature,
                test_dashboard_event_cards_skip_unchanged_repaint,
-               test_dashboard_stat_cards_skip_same_value_repaint):
+               test_dashboard_stat_cards_skip_same_value_repaint,
+               test_dashboard_humidity_energy_skip_same_value_repaint):
         fn()
     try:
         _cfg_after = A.CFG_PATH.read_bytes() if A.CFG_PATH.exists() else None

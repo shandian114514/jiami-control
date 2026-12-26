@@ -388,12 +388,15 @@ class HumidityCard(GlassCard):
         self._phase = 0.0
 
     def set_value(self, v, sensors=None):
-        if sensors is not None:
-            self._sensors = list(sensors)
+        _sensors = list(sensors) if sensors is not None else self._sensors
         try:
-            self._value = None if v is None else float(v)
+            _value = None if v is None else float(v)
         except Exception:
-            self._value = None
+            _value = None
+        if _value == self._value and _sensors == self._sensors:
+            return
+        self._sensors = _sensors
+        self._value = _value
         self.update()
 
     def tick(self, phase):
@@ -494,15 +497,20 @@ class EnergyCard(GlassCard):
 
     def set_value(self, watt=None, energy=None, top=None):
         try:
-            self._watt = None if watt is None else float(watt)
+            _watt = None if watt is None else float(watt)
         except Exception:
-            self._watt = None
+            _watt = None
         try:
-            self._energy = None if energy is None else float(energy)
+            _energy = None if energy is None else float(energy)
         except Exception:
-            self._energy = None
-        if top is not None:
-            self._top = list(top)
+            _energy = None
+        _top = list(top) if top is not None else self._top
+        if (_watt == self._watt and _energy == self._energy
+                and _top == self._top):
+            return
+        self._watt = _watt
+        self._energy = _energy
+        self._top = _top
         self.update()
 
     def tick(self, phase):
