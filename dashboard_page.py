@@ -256,8 +256,9 @@ class TempCard(GlassCard):
                 pass
 
     def set_value(self, v, sensors=None):
-        if sensors is not None:
-            self._sensors = list(sensors)
+        _sensors = list(sensors) if sensors is not None else self._sensors
+        _sensors_changed = _sensors != self._sensors
+        self._sensors = _sensors
         if v is None:
             if not self._has:
                 self.update()
@@ -267,6 +268,8 @@ class TempCard(GlassCard):
         except Exception:
             return
         if self._has and abs(v - self._target) < 0.001:
+            if _sensors_changed:
+                self.update()
             return
         self._target = v
         if getattr(self, "_no_anim", False):

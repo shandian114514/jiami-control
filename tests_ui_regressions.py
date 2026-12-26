@@ -1498,6 +1498,15 @@ def test_dashboard_humidity_energy_skip_same_value_repaint():
     check(not calls2, "unchanged EnergyCard water/energy/top do not repaint")
     e.set_value(watt=12, energy=1.5, top=[{"name": "灯", "watt": 13}])
     check(bool(calls2), "changed EnergyCard top repaints")
+    t = DP.TempCard()
+    t._no_anim = True
+    t.set_value(25.0, [{"name": "a", "temp": 25.0}])
+    t.update = lambda: calls2.append(1)
+    n = len(calls2)
+    t.set_value(25.0, [{"name": "a", "temp": 24.0}])
+    check(len(calls2) == n + 1,
+          "TempCard repaints sensor detail change even when average temperature is same")
+    t.deleteLater()
     h.deleteLater(); e.deleteLater(); app.processEvents()
 
 
