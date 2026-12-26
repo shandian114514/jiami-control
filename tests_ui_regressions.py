@@ -1425,6 +1425,20 @@ def test_type_page_reuses_cards_when_counts_unchanged():
     tp.close(); tp.deleteLater(); app.processEvents()
 
 
+def test_tools_status_skips_same_signature():
+    from tools_page import ToolsPage
+    tp = ToolsPage()
+    tp.set_status(widget_visible=False, schedules=1, devices=3, online=2)
+    tp._widget_status.setText("MARKER")
+    tp.set_status(widget_visible=False, schedules=1, devices=3, online=2)
+    check(tp._widget_status.text() == "MARKER",
+          "unchanged tools status skips re-setting all switches/labels")
+    tp.set_status(widget_visible=False, schedules=1, devices=4, online=2)
+    check(tp._widget_status.text() != "MARKER",
+          "tools status change still refreshes controls")
+    tp.close(); tp.deleteLater(); app.processEvents()
+
+
 def main():
     from grid_ui import FlowLight
     import types
@@ -1496,7 +1510,8 @@ def main():
                test_view_devs_cache_and_filter_invalidation,
                test_expand_starts_from_first_page,
                test_click_during_expand_animation_settles_full_size_then_collapses,
-               test_type_page_reuses_cards_when_counts_unchanged):
+               test_type_page_reuses_cards_when_counts_unchanged,
+               test_tools_status_skips_same_signature):
         fn()
     try:
         _cfg_after = A.CFG_PATH.read_bytes() if A.CFG_PATH.exists() else None

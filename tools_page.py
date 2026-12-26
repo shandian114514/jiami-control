@@ -929,6 +929,14 @@ class ToolsPage(QWidget):
                    lock_mode="launch", offline=0, auto_start=False,
                    shortcuts_enabled=True, widget_auto=False):
         c = _c()
+        _sig = (bool(widget_visible), int(schedules), bool(readonly),
+                int(devices), int(online), str(next_text), bool(lock_enabled),
+                str(lock_mode), int(offline), bool(auto_start),
+                bool(shortcuts_enabled), bool(widget_auto), c.get("bg"),
+                c.get("good"), c.get("muted"))
+        if getattr(self, "_status_sig", None) == _sig:
+            return
+        self._status_sig = _sig
         try:
             self._widget_show_btn.setEnabled(not widget_visible)
             self._widget_hide_btn.setEnabled(bool(widget_visible))
