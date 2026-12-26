@@ -6903,6 +6903,9 @@ class App:
     def _autostart_command(self):
         import sys as _sys
         exe = str(_sys.executable or "")
+        if getattr(_sys, "frozen", False):
+            # PyInstaller 打包的 exe 不接受也不依赖脚本路径；只需要带引号的 exe。
+            return '"%s"' % exe
         if exe.lower().endswith("python.exe"):
             exe = exe[:-10] + "pythonw.exe"
         script = str(Path(__file__).resolve())
@@ -6914,7 +6917,15 @@ class App:
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
                                 r"Software\Microsoft\Windows\CurrentVersion\Run") as k:
                 val, _t = winreg.QueryValueEx(k, self._AUTOSTART_NAME)
-                return bool(str(val or "").strip())
+                path = str(val or "").strip()
+                if not path:
+                    return False
+                # 只判非空会把旧安装路径/已移动 exe 的残留也当“已开启”；要和当前 exe 对得上。
+                try:
+                    exe = self._autostart_command().split('"')[1]
+                    return path.lower().startswith(('"%s"' % exe).lower())
+                except Exception:
+                    return True
         except Exception:
             return False
 
