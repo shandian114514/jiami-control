@@ -932,8 +932,8 @@ class ToolsPage(QWidget):
         _sig = (bool(widget_visible), int(schedules), bool(readonly),
                 int(devices), int(online), str(next_text), bool(lock_enabled),
                 str(lock_mode), int(offline), bool(auto_start),
-                bool(shortcuts_enabled), bool(widget_auto), c.get("bg"),
-                c.get("good"), c.get("muted"))
+                bool(shortcuts_enabled), bool(widget_auto),
+                tuple(sorted(c.items())))
         if getattr(self, "_status_sig", None) == _sig:
             return
         self._status_sig = _sig
