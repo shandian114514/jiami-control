@@ -1501,6 +1501,19 @@ def test_dashboard_humidity_energy_skip_same_value_repaint():
     h.deleteLater(); e.deleteLater(); app.processEvents()
 
 
+def test_grid_env_status_skips_same_text():
+    import grid_ui as G
+    p = G.GridPage("设备", "pageDevices")
+    p.set_env_status("25.3°  ·  54%  ·  在线 80%")
+    calls = []
+    p._apply_header_density = lambda: calls.append(1)
+    p.set_env_status("25.3°  ·  54%  ·  在线 80%")
+    check(not calls, "unchanged env status text skips header density reflow")
+    p.set_env_status("26.0°  ·  54%  ·  在线 80%")
+    check(bool(calls), "changed env status text reflows header")
+    p.close(); p.deleteLater(); app.processEvents()
+
+
 def main():
     from grid_ui import FlowLight
     import types
@@ -1576,7 +1589,8 @@ def main():
                test_tools_status_skips_same_signature,
                test_dashboard_event_cards_skip_unchanged_repaint,
                test_dashboard_stat_cards_skip_same_value_repaint,
-               test_dashboard_humidity_energy_skip_same_value_repaint):
+               test_dashboard_humidity_energy_skip_same_value_repaint,
+               test_grid_env_status_skips_same_text):
         fn()
     try:
         _cfg_after = A.CFG_PATH.read_bytes() if A.CFG_PATH.exists() else None

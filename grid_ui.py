@@ -2801,9 +2801,13 @@ class GridPage(QWidget):
         self._set_room_visual(k)
 
     def set_env_status(self, text):
+        _text = str(text or "")
+        if getattr(self, "_env_status_cache", None) == _text:
+            return
+        self._env_status_cache = _text
         try:
-            self.env_chip.setText(str(text or ""))
-            self.env_chip.setVisible(bool(text))
+            self.env_chip.setText(_text)
+            self.env_chip.setVisible(bool(_text))
             self._apply_header_density()
         except Exception:
             pass
