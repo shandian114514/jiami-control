@@ -262,6 +262,13 @@ class TypePage(QWidget):
         if "其他" in kinds:
             kinds.remove("其他")
             kinds.append("其他")
+        # 每 10 秒 _apply_view 都会调用这里。旧逻辑不管设备有没有变都销毁重建
+        # 全部 TypeCard，并把滚动条强制拉回顶部。分类计数/主题没变就复用现有卡片。
+        _sig = tuple(sorted((str(k), str(info[k][0]), int(info[k][1]))
+                            for k in kinds)) + (
+            bool(isDarkTheme()), int(len(devices)))
+        if getattr(self, "_type_sig", None) == _sig and getattr(self, "_cards", None):
+            return
 
         # 清空旧卡前先停掉动画，避免回调打到已删除控件
         try:
@@ -311,6 +318,7 @@ class TypePage(QWidget):
             self.scroll.verticalScrollBar().setValue(0)
         except Exception:
             pass
+        self._type_sig = _sig
 
     def set_devices_provider(self, fn):
         self._provider = fn

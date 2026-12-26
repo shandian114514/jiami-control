@@ -1407,6 +1407,24 @@ def test_click_during_expand_animation_settles_full_size_then_collapses():
     w.close(); w.deleteLater(); app.processEvents()
 
 
+def test_type_page_reuses_cards_when_counts_unchanged():
+    from type_page import TypePage
+    tp = TypePage()
+    devs = [{"category": "灯", "bucket": "light"},
+            {"category": "空调", "bucket": "ac"}]
+    tp.set_devices(devs)
+    first = list(tp._cards)
+    check(len(first) == 2, "type page builds cards for two categories")
+    tp.set_devices(list(reversed(devs)))
+    check(len(tp._cards) == 2 and tp._cards[0] is first[0]
+          and tp._cards[1] is first[1],
+          "same category counts reuse TypeCard objects (no 10s rebuild/scroll reset)")
+    tp.set_devices(devs + [{"category": "其他", "bucket": "other"}])
+    check(len(tp._cards) == 3,
+          "new category count still rebuilds the type page")
+    tp.close(); tp.deleteLater(); app.processEvents()
+
+
 def main():
     from grid_ui import FlowLight
     import types
@@ -1477,7 +1495,8 @@ def main():
                test_room_counts_skip_unchanged,
                test_view_devs_cache_and_filter_invalidation,
                test_expand_starts_from_first_page,
-               test_click_during_expand_animation_settles_full_size_then_collapses):
+               test_click_during_expand_animation_settles_full_size_then_collapses,
+               test_type_page_reuses_cards_when_counts_unchanged):
         fn()
     try:
         _cfg_after = A.CFG_PATH.read_bytes() if A.CFG_PATH.exists() else None
