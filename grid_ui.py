@@ -2827,9 +2827,10 @@ class GridPage(QWidget):
     def set_room_label(self, label):
         """房间筛选：显示「房间：X」并在头部给出「看全部」"""
         _label = str(label or "")
-        if getattr(self, "_room_label_cache", None) == _label:
+        _state = ("room", _label)
+        if getattr(self, "_filter_header_state", None) == _state:
             return
-        self._room_label_cache = _label
+        self._filter_header_state = _state
         try:
             self.all_btn.setVisible(bool(_label))
             self.hint.setText(("房间：%s" % _label) if _label else "")
@@ -2894,9 +2895,10 @@ class GridPage(QWidget):
     def set_type_filter(self, label):
         """显示当前类型筛选（空 = 全部）"""
         _label = str(label or "")
-        if getattr(self, "_type_filter_cache", None) == _label:
+        _state = ("type", _label)
+        if getattr(self, "_filter_header_state", None) == _state:
             return
-        self._type_filter_cache = _label
+        self._filter_header_state = _state
         try:
             self._type_label = _label
             try:

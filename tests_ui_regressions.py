@@ -1522,6 +1522,11 @@ def test_grid_env_status_skips_same_text():
           "unchanged type filter label skips repeated hint update")
     p.set_type_filter("空调")
     check(p.hint.text() != "MARKER", "changed type filter label updates hint")
+    p.set_type_filter("灯")
+    p.set_room_label("卧室")
+    p.set_type_filter("灯")
+    check(p.hint.text().startswith("类型：灯"),
+          "switching type->room->same type still restores the type hint")
     p.close(); p.deleteLater(); app.processEvents()
 
 
