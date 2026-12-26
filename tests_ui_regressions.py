@@ -1511,6 +1511,17 @@ def test_grid_env_status_skips_same_text():
     check(not calls, "unchanged env status text skips header density reflow")
     p.set_env_status("26.0°  ·  54%  ·  在线 80%")
     check(bool(calls), "changed env status text reflows header")
+    calls.clear()
+    p.set_room_label("卧室"); p.set_room_label("卧室")
+    check(len(calls) == 1,
+          "unchanged room filter label skips repeated header reflow")
+    p.set_type_filter("灯")
+    p.hint.setText("MARKER")
+    p.set_type_filter("灯")
+    check(p.hint.text() == "MARKER",
+          "unchanged type filter label skips repeated hint update")
+    p.set_type_filter("空调")
+    check(p.hint.text() != "MARKER", "changed type filter label updates hint")
     p.close(); p.deleteLater(); app.processEvents()
 
 

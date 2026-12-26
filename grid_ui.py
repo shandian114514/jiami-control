@@ -2826,9 +2826,13 @@ class GridPage(QWidget):
 
     def set_room_label(self, label):
         """房间筛选：显示「房间：X」并在头部给出「看全部」"""
+        _label = str(label or "")
+        if getattr(self, "_room_label_cache", None) == _label:
+            return
+        self._room_label_cache = _label
         try:
-            self.all_btn.setVisible(bool(label))
-            self.hint.setText(("房间：%s" % label) if label else "")
+            self.all_btn.setVisible(bool(_label))
+            self.hint.setText(("房间：%s" % _label) if _label else "")
             self._apply_header_density()
         except Exception:
             pass
@@ -2889,14 +2893,18 @@ class GridPage(QWidget):
 
     def set_type_filter(self, label):
         """显示当前类型筛选（空 = 全部）"""
+        _label = str(label or "")
+        if getattr(self, "_type_filter_cache", None) == _label:
+            return
+        self._type_filter_cache = _label
         try:
-            self._type_label = label or ""
+            self._type_label = _label
             try:
-                self.all_btn.setVisible(bool(label))
+                self.all_btn.setVisible(bool(_label))
             except Exception:
                 pass
-            if label:
-                self.hint.setText("类型：%s · 点「看全部」返回" % label)
+            if _label:
+                self.hint.setText("类型：%s · 点「看全部」返回" % _label)
             else:
                 self.hint.setText("")
         except Exception:
