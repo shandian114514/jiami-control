@@ -1457,6 +1457,28 @@ def test_dashboard_event_cards_skip_unchanged_repaint():
     app.processEvents()
 
 
+def test_dashboard_stat_cards_skip_same_value_repaint():
+    import dashboard_page as DP
+    s = DP.StatCard("x")
+    s._no_anim = True
+    s.set_value(5)
+    calls = []
+    s.update = lambda: calls.append(1)
+    s.set_value(5)
+    check(not calls, "unchanged StatCard value does not repaint")
+    s.set_value(6)
+    check(bool(calls), "changed StatCard value repaints")
+    a = DP.ActivityCard()
+    a.set_value(3, 2)
+    calls2 = []
+    a.update = lambda: calls2.append(1)
+    a.set_value(3, 2)
+    check(not calls2, "unchanged ActivityCard value does not repaint")
+    a.set_value(4, 2)
+    check(bool(calls2), "changed ActivityCard value repaints")
+    a.deleteLater(); s.deleteLater(); app.processEvents()
+
+
 def main():
     from grid_ui import FlowLight
     import types
@@ -1530,7 +1552,8 @@ def main():
                test_click_during_expand_animation_settles_full_size_then_collapses,
                test_type_page_reuses_cards_when_counts_unchanged,
                test_tools_status_skips_same_signature,
-               test_dashboard_event_cards_skip_unchanged_repaint):
+               test_dashboard_event_cards_skip_unchanged_repaint,
+               test_dashboard_stat_cards_skip_same_value_repaint):
         fn()
     try:
         _cfg_after = A.CFG_PATH.read_bytes() if A.CFG_PATH.exists() else None

@@ -574,7 +574,6 @@ class StatCard(GlassCard):
             return
         if getattr(self, "_shown", None) == target:
             self._value = str(target)
-            self.update()
             return
         if getattr(self, "_no_anim", False):
             try:
@@ -681,8 +680,12 @@ class ActivityCard(GlassCard):
         self._phase = 0.0
 
     def set_value(self, total, online):
-        self._total = int(total or 0)
-        self._online = int(online or 0)
+        _total = int(total or 0)
+        _online = int(online or 0)
+        if self._total == _total and self._online == _online:
+            return
+        self._total = _total
+        self._online = _online
         self.update()
 
     def tick(self, phase):
