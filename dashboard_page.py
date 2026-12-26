@@ -771,7 +771,12 @@ class DeviceWallCard(GlassCard):
         self._more_rect = None
 
     def set_events(self, events):
-        self._events = [e for e in (events or []) if isinstance(e, dict)]
+        _ev = [e for e in (events or []) if isinstance(e, dict)]
+        _sig = tuple(repr(e) for e in _ev)
+        if _sig == getattr(self, "_events_sig", None):
+            return
+        self._events_sig = _sig
+        self._events = _ev
         self.update()
 
     def set_scene_count(self, n):
@@ -1089,7 +1094,12 @@ class TrendCard(GlassCard):
         self._events = []
 
     def set_events(self, events):
-        self._events = [e for e in (events or []) if isinstance(e, dict)]
+        _ev = [e for e in (events or []) if isinstance(e, dict)]
+        _sig = tuple(repr(e) for e in _ev)
+        if _sig == getattr(self, "_events_sig", None):
+            return
+        self._events_sig = _sig
+        self._events = _ev
         self.update()
 
     def paint_content(self, p):
@@ -1137,7 +1147,12 @@ class EventsCard(GlassCard):
         self._events = []
 
     def set_events(self, events):
-        self._events = [e for e in (events or []) if isinstance(e, dict)]
+        _ev = [e for e in (events or []) if isinstance(e, dict)]
+        _sig = tuple(repr(e) for e in _ev)
+        if _sig == getattr(self, "_events_sig", None):
+            return
+        self._events_sig = _sig
+        self._events = _ev
         self.update()
 
     def paint_content(self, p):

@@ -1439,6 +1439,24 @@ def test_tools_status_skips_same_signature():
     tp.close(); tp.deleteLater(); app.processEvents()
 
 
+def test_dashboard_event_cards_skip_unchanged_repaint():
+    import dashboard_page as DP
+    for cls in (DP.TrendCard, DP.EventsCard):
+        c = cls()
+        calls = []
+        c.update = lambda _c=c, _calls=calls: _calls.append(1)
+        ev = [{"ts": time.time(), "kind": "device", "title": "x"}]
+        c.set_events(ev)
+        n = len(calls)
+        c.set_events([dict(ev[0])])
+        check(len(calls) == n, "%s skips repaint for identical event list" % cls.__name__)
+        ev[0]["title"] = "changed"
+        c.set_events(ev)
+        check(len(calls) == n + 1, "%s repaints when events actually change" % cls.__name__)
+        c.deleteLater()
+    app.processEvents()
+
+
 def main():
     from grid_ui import FlowLight
     import types
@@ -1511,7 +1529,8 @@ def main():
                test_expand_starts_from_first_page,
                test_click_during_expand_animation_settles_full_size_then_collapses,
                test_type_page_reuses_cards_when_counts_unchanged,
-               test_tools_status_skips_same_signature):
+               test_tools_status_skips_same_signature,
+               test_dashboard_event_cards_skip_unchanged_repaint):
         fn()
     try:
         _cfg_after = A.CFG_PATH.read_bytes() if A.CFG_PATH.exists() else None
