@@ -1544,6 +1544,26 @@ def test_grid_env_status_skips_same_text():
     p.close(); p.deleteLater(); app.processEvents()
 
 
+def test_frozen_autostart_command_has_no_script_path():
+    import sys as _sys
+    sentinel = object()
+    old_frozen = getattr(_sys, "frozen", sentinel)
+    old_exe = _sys.executable
+    try:
+        _sys.frozen = True
+        _sys.executable = r"C:\Program Files\嘉米 智控\嘉米智控.exe"
+        f = object.__new__(AG.App)
+        cmd = AG.App._autostart_command(f)
+        check(cmd == '"C:\\Program Files\\嘉米 智控\\嘉米智控.exe"',
+              "frozen autostart command is only the quoted exe, no script path")
+    finally:
+        _sys.executable = old_exe
+        if old_frozen is sentinel:
+            del _sys.frozen
+        else:
+            _sys.frozen = old_frozen
+
+
 def main():
     from grid_ui import FlowLight
     import types
@@ -1620,7 +1640,8 @@ def main():
                test_dashboard_event_cards_skip_unchanged_repaint,
                test_dashboard_stat_cards_skip_same_value_repaint,
                test_dashboard_humidity_energy_skip_same_value_repaint,
-               test_grid_env_status_skips_same_text):
+               test_grid_env_status_skips_same_text,
+               test_frozen_autostart_command_has_no_script_path):
         fn()
     try:
         _cfg_after = A.CFG_PATH.read_bytes() if A.CFG_PATH.exists() else None
