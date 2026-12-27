@@ -8,6 +8,28 @@ Windows 桌面端米家设备控制工具。第三方、非官方项目，不隶
 - 发布页：https://github.com/shandian114514/jiami-control/releases
 - 更新记录：[CHANGELOG.md](CHANGELOG.md)
 
+## 界面预览
+
+> 截图使用演示数据，不含真实账号或设备信息。
+
+**总览**
+
+![总览](docs/screenshots/dashboard.png)
+
+| 设备控制 | 类型总览 |
+|---|---|
+| ![设备控制](docs/screenshots/devices.png) | ![类型总览](docs/screenshots/types.png) |
+
+**桌面挂件（展开）**
+
+![桌面挂件](docs/screenshots/widget.png)
+
+## 下载
+
+Windows 64 位：[**下载 JiaMiControl-1.2-x64.zip**](https://github.com/shandian114514/jiami-control/releases/download/v1.2/JiaMiControl-1.2-x64.zip)
+
+[查看全部 Release](https://github.com/shandian114514/jiami-control/releases) · 安装方法见下方
+
 ## 功能
 
 - 米家 App 扫码登录，登录态保存在 Windows 凭据管理器
