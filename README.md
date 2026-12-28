@@ -82,6 +82,8 @@ Windows 64 位：[**下载 JiaMiControl-1.2-x64.zip**](https://github.com/shandi
 
 ## 开发
 
+AI 开发交接：[AI_HANDOFF.md](AI_HANDOFF.md)（版本状态、模块地图、测试/构建/发布流程、已知坑）
+
 ```bash
 python -m pip install -r requirements.txt
 python app_grid.py
