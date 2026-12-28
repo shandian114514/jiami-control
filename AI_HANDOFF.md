@@ -29,6 +29,31 @@
 - 不要打印或写入 token/密码；凭据在 Windows 凭据管理器，不要读出来。
 - 用户说“不行/没修好”时优先相信用户现场；找证据，不要辩解。
 
+## 本机可直接操作的文件路径（Windows）
+
+- 源码仓库（直接编辑/测试）：
+  `C:\Users\admin\Documents\deepseek-harness\default-workspace\jiami-control-repo`
+- 当前安装的 exe：
+  `C:\Users\admin\AppData\Local\Programs\嘉米智控\嘉米智控.exe`
+  （版本 1.2.0.0）
+- 构建好的 1.2 安装 zip：
+  `...\jiami-control-repo\dist\JiaMiControl-1.2-x64.zip`
+- 1.2 README/Release 演示截图（虚构演示数据）：
+  `...\jiami-control-repo\docs\screenshots\`（dashboard/devices/types/widget.png）
+- 用户数据/日志（运行中生成；改这些前先备份）：
+  `C:\Users\admin\AppData\Local\JiaMiControl\`
+  其中 `app.log`、`config.json`、`layout.json`、`events.json`。
+- **旧版实机截图 + 实机视频归档（用户提到的压缩包，保留原样）**：
+  `C:\Users\admin\Desktop\嘉米智控-说明版与实机版.zip`
+  23,687,768 字节，SHA-256
+  `66641302e62f04588369b84c7d96cbb5cef72560c3b822dee309f67f54f6acbb`
+  内容：39 张 PNG + 12 个 MP4；`图片对照/` 下 13 组
+  `01-总览、02-房间、03-场景、04-类型、05-工具、06-设备、07-个性化、08-关于、09-定时任务、10-命令台、11-场景详情、12-设备卡、13-桌面空调卡片`，
+  每组有 `实机版.png / 说明版.png / 对照版.png`；`实机视频-横屏/` 是 12 个实机录制视频。
+  这是旧版真实界面截图/视频，不要和 1.2 的虚构演示图混用。
+- 其它相关旧包（存在但不要随意覆盖）：`C:\Users\admin\Desktop\人与物资料\嘉米智控-安装包-签名版.zip`、
+  `C:\Users\admin\Desktop\人与物资料\嘉米智控-宣传片-交接包.zip`。
+
 ## 运行与环境
 
 本机 Python（当前环境）：
