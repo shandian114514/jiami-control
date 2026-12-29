@@ -8,10 +8,10 @@
 - 仓库：https://github.com/shandian114514/jiami-control
 - 本地仓库：`C:\Users\admin\Documents\deepseek-harness\default-workspace\jiami-control-repo`
 - 当前分支：`master`；远端 main 与本地一致
-- 当前版本：**1.2**（exe 文件版本 `1.2.0.0`，tag `v1.2`）
-- 最新 Release：https://github.com/shandian114514/jiami-control/releases/tag/v1.2
-- 安装包：`JiaMiControl-1.2-x64.zip`，SHA-256：
-  `24dd5ad2503fb6cbb08610cd5a5b6c3cd9ed2156bf82eed2a940abe485af9e51`
+- 当前版本：**1.2.1**（exe 文件版本 `1.2.1.0`，tag `v1.2.1`）
+- 最新 Release：https://github.com/shandian114514/jiami-control/releases/tag/v1.2.1
+- 安装包：`JiaMiControl-1.2.1-x64.zip`，SHA-256：
+  `c3c914a605e9f4c08578d5d7e1f72450cd1a63983fea385d5b479ec0f0843c85`
 - 技术：Python 3.12 + PySide6 + PySide6-Fluent-Widgets（qfluentwidgets）+ mijiaAPI 5.0.0；PyInstaller 打包
 - 平台：仅 Windows x64（Windows 10 1809+ / 11）
 - 许可证：GPL-3.0，非小米/米家官方项目
@@ -35,10 +35,10 @@
   `C:\Users\admin\Documents\deepseek-harness\default-workspace\jiami-control-repo`
 - 当前安装的 exe：
   `C:\Users\admin\AppData\Local\Programs\嘉米智控\嘉米智控.exe`
-  （版本 1.2.0.0）
-- 构建好的 1.2 安装 zip：
-  `...\jiami-control-repo\dist\JiaMiControl-1.2-x64.zip`
-- 1.2 README/Release 演示截图（虚构演示数据）：
+  （版本 1.2.1.0）
+- 构建好的 1.2.1 安装 zip：
+  `...\jiami-control-repo\dist\JiaMiControl-1.2.1-x64.zip`
+- README/Release 演示截图（虚构演示数据）：
   `...\jiami-control-repo\docs\screenshots\`（dashboard/devices/types/widget.png）
 - 用户数据/日志（运行中生成；改这些前先备份）：
   `C:\Users\admin\AppData\Local\JiaMiControl\`
@@ -50,7 +50,7 @@
   内容：39 张 PNG + 12 个 MP4；`图片对照/` 下 13 组
   `01-总览、02-房间、03-场景、04-类型、05-工具、06-设备、07-个性化、08-关于、09-定时任务、10-命令台、11-场景详情、12-设备卡、13-桌面空调卡片`，
   每组有 `实机版.png / 说明版.png / 对照版.png`；`实机视频-横屏/` 是 12 个实机录制视频。
-  这是旧版真实界面截图/视频，不要和 1.2 的虚构演示图混用。
+  这是旧版真实界面截图/视频，不要和 docs/screenshots 的虚构演示图混用。
 - 其它相关旧包（存在但不要随意覆盖）：`C:\Users\admin\Desktop\人与物资料\嘉米智控-安装包-签名版.zip`、
   `C:\Users\admin\Desktop\人与物资料\嘉米智控-宣传片-交接包.zip`。
 
@@ -148,7 +148,7 @@ GitHub API 创建 Release → 上传 zip asset → 安装到
 4. 用户点击卡/挂件 → `App` 的 toggle/command 方法 → `control` 层 → 乐观 UI/最近写入保护 → worker 回读
 5. 控制后最近写入保护 `_recent_writes` 防轮询旧值把 UI 弹回；别名键（`on/on-2`、`target-position/position` 等）要一致。
 
-## 最近（1.2）已修的坑（不要让它们回归）
+## 最近（1.2 / 1.2.1）已修的坑（不要让它们回归）
 
 - 展开动画 220ms 中途点击设备：旧 `mousePressEvent` 只 `_anim.stop()`，窗口停在约 755×79（3 个 tile 宽）
   且 `_expanding=True` 残留，`leaveEvent`/`_maybe_collapse` 全部 return → 鼠标移开永不收。
@@ -169,6 +169,10 @@ GitHub API 创建 Release → 上传 zip asset → 安装到
   读取需匹配当前 exe 前缀，旧路径残留不再误显示“已开启”。
 - `leaveEvent` 漏发兜底：展开时 200ms `_cursor_watch_timer` → 移出启动收起。
 - 每次展开重置 `_page=0`；每次展开日志 `挂件展开 items=N page=.. PAGE=.. tiles=..`。
+- 1.2.1：FlowLight 原来 120ms 一帧（约8fps）+固定相位0.035，看起来一顿一顿；
+  现在按 `time.monotonic()` 真实时间推进、约60fps（16ms），一次扫约3秒；
+  非前台自动降120ms低频，隐藏/最小化停表；仍需保留窄光带纹理缓存+新旧光带局部刷新。
+- 工具页原来的“0 条规则 / N 条规则”已统一为“定时任务”，别再改回旧叫法。
 - 设备数、挂件 items 数量变化有诊断日志；如再遇 3/4 跳变先读
   `%LOCALAPPDATA%\JiaMiControl\app.log` 的 `挂件展开 items=` / `挂件设备数变化`。
 
@@ -185,7 +189,7 @@ GitHub API 创建 Release → 上传 zip asset → 安装到
 
 - 网络依赖米家云端 API；网络波动/限流/接口变更可能让部分设备状态/控制不可用；不要把网络错误当代码崩溃。
 - 真机设备控制在自动测试中不会执行（无真实账号/设备）；只有 fixture 模拟。
-- 1.2 未重新做稳定空闲 CPU 基准，不要把 1.1.7 的 5.2% 当作 1.2 的已验证数据。
+- 1.2/1.2.1 未重新做稳定空闲 CPU 基准，不要把 1.1.7 的 5.2% 当作当前版本的已验证数据。
 - snapshot 生成的 demo 截图无真实设备名；`docs/screenshots/` 和 README/Release 的图片/下载链接已上 main。
 - 1.1.12 的挂件根因修复后 24 小时日志看到 5 次 `items=6 tiles=5`，未再复现 3/4；不代表所有用户场景都已覆盖。
 - 大型 `app_grid.py` 里有不少历史补丁式条件和 `try/except`，改动要小步、先测试；不要随便全局重构。

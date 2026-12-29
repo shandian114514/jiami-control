@@ -717,7 +717,7 @@ class ToolsPage(QWidget):
             FluentIcon.HISTORY, "定时任务",
             "到点自动开/关设备或执行场景。支持每天、工作日、仅一次，只在本机执行。",
             body)
-        self._sched_status = self.sched_card.add_status("0 条规则")
+        self._sched_status = self.sched_card.add_status("0 条定时任务")
         self.sched_card.add_button("管理定时任务…", self.schedulesOpen.emit, primary=True)
         col.addWidget(self.sched_card)
 
@@ -957,7 +957,7 @@ class ToolsPage(QWidget):
         except Exception:
             pass
         try:
-            txt = "%d 条规则" % int(schedules)
+            txt = "%d 条定时任务" % int(schedules)
             if next_text:
                 txt += " · 下一条 " + next_text
             self._sched_status.setText(txt)

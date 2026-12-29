@@ -26,7 +26,7 @@ Windows 桌面端米家设备控制工具。第三方、非官方项目，不隶
 
 ## 下载
 
-Windows 64 位：[**下载 JiaMiControl-1.2-x64.zip**](https://github.com/shandian114514/jiami-control/releases/download/v1.2/JiaMiControl-1.2-x64.zip)
+Windows 64 位：[**下载 JiaMiControl-1.2.1-x64.zip**](https://github.com/shandian114514/jiami-control/releases/download/v1.2.1/JiaMiControl-1.2.1-x64.zip)
 
 [查看全部 Release](https://github.com/shandian114514/jiami-control/releases) · 安装方法见下方
 
