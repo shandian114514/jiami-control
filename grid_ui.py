@@ -12,6 +12,7 @@
 import logging
 import os
 import sys
+import time
 
 if sys.stdout is None:
     sys.stdout = open(os.devnull, "w")
@@ -1086,10 +1087,12 @@ class FlowLight(QWidget):
         self._on = False
         self._phase = 0.0
         self._timer = QTimer(self)
-        # 20fps 全宽透明渐变在不少机器上会白耗 20% 单核 CPU。
-        # 8-10fps 足够表现慢速流光，速度用相位步长补回来。
-        self._timer.setInterval(120)
+        # 之前 120ms 一帧只有约 8fps，用户看到的就是一顿一顿；用真实时间推进
+        # 约 60fps 并限制总时长为一次约3秒。窗口不在前台时 _tick 会降回120ms。
+        self._timer.setInterval(16)
         self._timer.timeout.connect(self._tick)
+        self._last_tick = 0.0
+        self._duration_s = 3.0
         self._tex = None
         self._tex_key = None
         self.hide()
@@ -1112,21 +1115,32 @@ class FlowLight(QWidget):
         if not getattr(self, "_on", False):
             return
         self._phase = 0.0
+        self._last_tick = time.monotonic()
+        self._timer.setInterval(16)
         self._timer.start()
         self.update()
 
     def _tick(self):
         try:
             w = self.window()
-            if (not self.isVisible() or not w.isVisible()
-                    or w.isMinimized() or not w.isActiveWindow()):
-                return
         except Exception:
-            pass
+            return
+        now = time.monotonic()
+        if (not self.isVisible() or not w.isVisible()
+                or w.isMinimized() or not w.isActiveWindow()):
+            # 不在前台不追踪动画时间；从120ms低频醒来，回到前台再从原位置继续。
+            self._last_tick = now
+            if self._timer.interval() != 120:
+                self._timer.setInterval(120)
+            return
+        if self._timer.interval() != 16:
+            self._timer.setInterval(16)
+        _dt = max(0.0, now - getattr(self, "_last_tick", now))
+        self._last_tick = now
         _iw, _ih = self.width(), self.height()
         _cw = max(1, min(_iw, max(240, int(_iw * 0.30))))
         _old_x = int(-_cw + self._phase * (_iw + _cw))
-        _next = self._phase + 0.035
+        _next = self._phase + _dt / max(0.1, self._duration_s)
         if _next >= 1.0:
             self._phase = 0.0
             self._timer.stop()
@@ -1145,6 +1159,7 @@ class FlowLight(QWidget):
     def showEvent(self, e):
         super().showEvent(e)
         if getattr(self, "_on", False) and not self._timer.isActive():
+            self._last_tick = time.monotonic()
             self._timer.start()
 
     def hideEvent(self, e):

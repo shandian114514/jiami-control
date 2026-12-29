@@ -1564,6 +1564,26 @@ def test_frozen_autostart_command_has_no_script_path():
             _sys.frozen = old_frozen
 
 
+def test_flowlight_smooth_time_based_sweep():
+    from PySide6.QtTest import QTest
+    import grid_ui as G
+    orig = G.FlowLight.isActiveWindow
+    G.FlowLight.isActiveWindow = lambda self: True
+    try:
+        fl = G.FlowLight(); fl.resize(800, 4); fl._on = True; fl.show()
+        fl._duration_s = 0.35
+        fl.pulse(); QTest.qWait(80)
+        check(fl._timer.interval() == 16 and 0.1 < fl._phase < 0.5,
+              "FlowLight sweeps at ~60fps by elapsed time, not 120ms jumps")
+        QTest.qWait(400)
+        check(not fl._timer.isActive() and fl._phase == 0.0,
+              "FlowLight stops after exactly one smooth pass")
+        fl.close()
+    finally:
+        G.FlowLight.isActiveWindow = orig
+    app.processEvents()
+
+
 def main():
     from grid_ui import FlowLight
     import types
@@ -1583,9 +1603,10 @@ def main():
     fl.show()
     _QTFlow.qWait(20)
     fl.pulse()
-    check(fl._timer.isActive() and fl._timer.interval() == 120,
-          "FlowLight pulses at 120ms after being enabled/switched")
+    check(fl._timer.isActive() and fl._timer.interval() == 16,
+          "FlowLight pulses at ~60fps after being enabled/switched")
     fl._phase = 0.99
+    fl._last_tick = time.monotonic() - 1.0
     fl._tick()
     check(not fl._timer.isActive() and fl._phase == 0.0,
           "FlowLight stops its timer after one sweep instead of 20fps forever")
@@ -1641,7 +1662,8 @@ def main():
                test_dashboard_stat_cards_skip_same_value_repaint,
                test_dashboard_humidity_energy_skip_same_value_repaint,
                test_grid_env_status_skips_same_text,
-               test_frozen_autostart_command_has_no_script_path):
+               test_frozen_autostart_command_has_no_script_path,
+               test_flowlight_smooth_time_based_sweep):
         fn()
     try:
         _cfg_after = A.CFG_PATH.read_bytes() if A.CFG_PATH.exists() else None
